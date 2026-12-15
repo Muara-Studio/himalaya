@@ -1,29 +1,43 @@
 // The "Check a video" flow, shared by #/videos (team) and #/creator/upload (creator, simpler).
-// Results update while typing (runChecks in the browser); Save stores the result with the checkVideo mutation.
-import { useEffect, useMemo, useState } from "react"
+// Link first: a TikTok video link fills the caption and creator from oEmbed. Then the file, the caption and the toggle.
+// Results update while typing (runChecks in the browser); "Check content" stores the result with the checkVideo mutation.
+// The face detector (lib/face.ts, lazy) tags face or faceless from the file. It does not change the score.
+import { useEffect, useMemo, useRef, useState } from "react"
 import { keepPreviousData } from "@tanstack/react-query"
 import { CircleCheck, ListCheck, Video as VideoIcon, X } from "@/components/icons"
 import { Button, Field, Grid, Panel, Pill, SearchInput, Switch, toast } from "@/components/ui"
 import { useGql, useGqlMutation } from "@/gql/client"
 import type { Tier, VideoStatus } from "@/gql/types"
 import { runChecks } from "@/lib/checks"
+import type { TiktokLookup } from "@/lib/tiktok"
+import type { FaceTag, TiktokVideo } from "@/store/types"
 import type { SampleVideo } from "@/lib/samples"
 import { followers, TIER_LABEL } from "@/lib/format"
 import { PRODUCTS } from "@/store/products"
 import type { Platform } from "@/store/types"
 import { pickFile, pickSample, rememberFile, type PickedVideo } from "./files"
-import { CheckList, LinkFields, ScoreCard, VideoPicker } from "./parts"
+import { CheckList, FaceTagRow, LinkFields, LinkLookup, ScoreCard, VideoPicker, type FaceRun } from "./parts"
+import { useTiktokLookup } from "./use-tiktok"
 
 const CHECK = /* GraphQL */ `mutation CheckVideo($input: VideoInput!) { checkVideo(input: $input) { id score status fileName } }`
+const BY_HANDLE = /* GraphQL */ `query ByHandle($handle: String!) { affiliateByHandle(handle: $handle) { id handle name tier followers } }`
+const FACE_WAIT_MS = 10000
+
+/** The oEmbed answer as stored on the video. Nothing while idle or loading. */
+const toTiktokVideo = (l: TiktokLookup): TiktokVideo | null =>
+  l.state === "FOUND" ? { state: "FOUND", handle: l.handle || null, authorName: l.authorName || null, thumbnailUrl: l.thumbnailUrl || null }
+  : l.state === "LIMITED" || l.state === "FAILED" ? { state: l.state, handle: null, authorName: null, thumbnailUrl: null } : null
 
 export interface SavedVideo { id: string; score: number; status: VideoStatus; fileName: string }
 type Who = { id: string; handle: string; name: string; tier: Tier; followers?: number }
 
-export function VideoChecker({ variant, platform, affiliateId, onSaved, tour }: {
+export function VideoChecker({ variant, platform, affiliateId, creatorHandle, onSaved, tour }: {
   variant: "team" | "creator"
   platform: Platform
   /** Creator variant: the creator the video belongs to. */
   affiliateId?: string | null
+  /** Creator variant: the signed-in creator's handle, shown as the creator username. */
+  creatorHandle?: string
   onSaved?: (v: SavedVideo) => void
   tour?: string
 }) {
@@ -36,13 +50,46 @@ export function VideoChecker({ variant, platform, affiliateId, onSaved, tour }: 
   const [commercial, setCommercial] = useState(false)
   const [who, setWho] = useState<Who | null>(null)
   const [sent, setSent] = useState(false)
+  const [face, setFace] = useState<FaceRun>({ state: "idle" })
+  const [waiting, setWaiting] = useState(false)
+  const faceJob = useRef<Promise<FaceTag | null> | null>(null)
   useEffect(() => setSent(false), [picked, caption, link, tiktokLink, commercial])
   const save = useGqlMutation<{ checkVideo: SavedVideo }>(CHECK)
 
+  // Link first: the TikTok link (TikTok tab, or the second link in Both) is looked up with oEmbed.
+  const lookup = useTiktokLookup(platform === "TIKTOK" ? link : platform === "BOTH" ? tiktokLink : "")
+  const autoCaption = useRef("")
+  const autoWho = useRef<string | null>(null)
+  useEffect(() => {
+    if (lookup.state !== "FOUND" || !lookup.title) return
+    // Fill the caption unless the person already wrote their own. It stays editable.
+    setCaption((c) => (!c.trim() || c === autoCaption.current ? (autoCaption.current = lookup.title) : c))
+  }, [lookup])
+  const handle = lookup.state === "FOUND" ? lookup.handle : ""
+  const match = useGql<{ affiliateByHandle: Who | null }>(BY_HANDLE, { handle }, { enabled: !!handle })
+  const found = handle && match.data ? match.data.affiliateByHandle : undefined
+  useEffect(() => {
+    if (variant !== "team" || !found) return
+    // Choose the creator from TikTok, unless a person picked someone else by hand.
+    setWho((w) => (!w || w.id === autoWho.current ? (autoWho.current = found.id, found) : w))
+  }, [found?.id, variant])
+
+  // Face or faceless from the file, on this device. Runs once per picked file.
+  useEffect(() => {
+    if (!picked) { setFace({ state: "idle" }); faceJob.current = null; return }
+    let current = true
+    setFace({ state: "loading" })
+    const job = import("@/lib/face").then((m) => m.detectFaceTag(picked.url, picked.info.durationSec))
+      .then((tag) => { if (current) setFace({ state: "done", tag }); return tag },
+        () => { if (current) setFace({ state: "failed" }); return null })
+    faceJob.current = job
+    return () => { current = false }
+  }, [picked])
+
   const live = useMemo(() => runChecks({
     durationSec: picked?.info.durationSec ?? 0, width: picked?.info.width ?? 0, height: picked?.info.height ?? 0,
-    caption, platform, link, tiktokLink: platform === "BOTH" ? tiktokLink : null, commercialToggle: commercial,
-  }, PRODUCTS), [picked, caption, platform, link, tiktokLink, commercial])
+    caption, platform, link, tiktokLink: platform === "BOTH" ? tiktokLink : null, commercialToggle: commercial, tiktok: lookup,
+  }, PRODUCTS), [picked, caption, platform, link, tiktokLink, commercial, lookup])
 
   const read = async (job: Promise<PickedVideo>, sample?: SampleVideo) => {
     setReading(true); setReadError(null)
@@ -62,49 +109,65 @@ export function VideoChecker({ variant, platform, affiliateId, onSaved, tour }: 
     } finally { setReading(false) }
   }
 
-  const reset = () => { setPicked(null); setCaption(""); setLink(""); setTiktokLink(""); setCommercial(false); setReadError(null); setWho(null) }
+  const reset = () => { setPicked(null); setCaption(""); setLink(""); setTiktokLink(""); setCommercial(false); setReadError(null); setWho(null); autoCaption.current = ""; autoWho.current = null }
 
   const submit = async () => {
     if (!picked) return
     try {
+      // The face tag is stored with the video. Wait a little for a detector that is still working.
+      setWaiting(true)
+      const faceTag = face.state === "done" ? face.tag
+        : faceJob.current ? await Promise.race([faceJob.current, new Promise<null>((r) => window.setTimeout(() => r(null), FACE_WAIT_MS))]) : null
+      setWaiting(false)
       const res = await save.mutateAsync({ input: {
         affiliateId: variant === "creator" ? affiliateId ?? null : who?.id ?? null,
         fileName: picked.fileName, durationSec: picked.info.durationSec, width: picked.info.width, height: picked.info.height,
         frames: picked.info.frames.filter(Boolean), caption, platform, link: link.trim(),
         tiktokLink: platform === "BOTH" ? tiktokLink.trim() : null, commercialToggle: commercial,
+        faceTag, tiktokVideo: toTiktokVideo(lookup),
       } })
       rememberFile(res.checkVideo.id, picked.url)
-      toast(variant === "creator" ? "Video sent. Your score is saved." : `Saved to the queue: score ${res.checkVideo.score}%`)
+      toast(variant === "creator" ? "Video sent. Your score is saved." : `Checked and added to the queue: score ${res.checkVideo.score}%`)
       onSaved?.(res.checkVideo)
       if (variant === "team") reset()
       else setSent(true)
     } catch (e) {
+      setWaiting(false)
       toast(e instanceof Error ? e.message : "The result could not be saved.")
     }
   }
 
   const team = variant === "team"
+  const matchLine = !handle ? null
+    : !match.data ? <small className="muted text-xs">Looking for @{handle} in the affiliate database.</small>
+    : found ? <small className="sec text-xs" data-affiliate-match="found">{team ? (who?.id === found.id ? `@${found.handle} is in the affiliate database. Chosen as the creator.` : `@${found.handle} is in the affiliate database.`) : found.id === affiliateId ? "This video is on your account." : `@${found.handle} is in the affiliate database.`}</small>
+    : <small className="sec text-xs" data-affiliate-match="missing">@{handle} is not in the affiliate database yet.</small>
+  const filled = lookup.state === "FOUND" && !!lookup.title && caption === autoCaption.current
   const form = <div className="vf-form">
-    <VideoPicker picked={picked} reading={reading} error={readError} compact={!team}
-      onFile={(f) => read(pickFile(f))} onSample={(s) => read(pickSample(s), s)} />
-    {team && <AffiliatePicker value={who} onChange={setWho} />}
-    <Field label="Caption" hint={team ? "Paste the caption as posted. Hashtags, mention, restricted words and the ad label are read from it." : "Paste your caption as you will post it."}>
+    <div className="grid gap-2">
+      <LinkFields platform={platform} link={link} tiktokLink={tiktokLink} onLink={setLink} onTiktokLink={setTiktokLink} showHints />
+      <LinkLookup platform={platform} link={platform === "BOTH" ? tiktokLink : link} lookup={lookup} match={matchLine} />
+    </div>
+    {team ? <AffiliatePicker value={who} onChange={(w) => { autoWho.current = null; setWho(w) }} />
+      : <div className="hcf-field" role="group" aria-labelledby="vf-creator-label"><span id="vf-creator-label">Creator username</span><div className="vf-chosen"><span className="hcf-trunc font-medium">{creatorHandle ? `@${creatorHandle}` : "Your account"}</span></div><small>Your account. The video is checked for you.</small></div>}
+    <Field label="Caption" hint={filled ? "Filled from TikTok. You can still edit it." : team ? "Paste the caption as posted. Hashtags, mention, restricted words and the ad label are read from it." : "Paste your caption as you will post it."}>
       <textarea value={caption} onChange={(e) => setCaption(e.target.value)} name="caption" placeholder="Your caption with #himalayaid, the variant hashtag and @himalayaid" />
     </Field>
-    <LinkFields platform={platform} link={link} tiktokLink={tiktokLink} onLink={setLink} onTiktokLink={setTiktokLink} showHints />
+    <div className="hcf-field" role="group" aria-labelledby="vf-file-label"><span id="vf-file-label">Video file</span><VideoPicker picked={picked} reading={reading} error={readError} compact={!team}
+      onFile={(f) => read(pickFile(f))} onSample={(s) => read(pickSample(s), s)} /></div>
     <Switch label="Commercial content label" hint="On when the post uses the platform's commercial content toggle. Counts as the ad label." checked={commercial} onChange={(e) => setCommercial(e.target.checked)} />
     <div className="vf-foot">
-      <span className="muted text-xs">{picked ? (team ? (who ? `Saved for @${who.handle}` : "No creator chosen. You can still save.") : sent ? "Sent. Clear to check another video." : "Ready to send") : "Pick a video to save the result."}</span>
+      <span className="muted text-xs">{waiting ? "Finishing the face check." : picked ? (team ? (who ? `Saved for @${who.handle}` : "No creator chosen. You can still check it.") : sent ? "Sent. Clear to check another video." : "Ready to send") : "Pick a video, then press Check content."}</span>
       <div className="flex gap-2">
-        {(picked || caption || link) && <Button variant="ghost" onClick={reset}>Clear</Button>}
-        <Button variant="primary" icon={CircleCheck} disabled={!picked || save.isPending || sent || (!team && !affiliateId)} onClick={submit}>{team ? "Save result" : sent ? "Sent" : "Send for review"}</Button>
+        {(picked || caption || link || tiktokLink) && <Button variant="ghost" onClick={reset}>Clear</Button>}
+        <Button variant="primary" icon={CircleCheck} disabled={!picked || save.isPending || waiting || sent || (!team && !affiliateId)} onClick={submit}>{!team && sent ? "Sent" : "Check content"}</Button>
       </div>
     </div>
   </div>
 
   const result = <div className="grid gap-4">
     <ScoreCard score={live.score} status={live.status} checks={live.checks} pending={!picked} />
-    <CheckList checks={live.checks} caption={caption} pendingFile={!picked} label="Live check results" />
+    <CheckList checks={live.checks} caption={caption} pendingFile={!picked} label="Live check results"><FaceTagRow run={face} /></CheckList>
   </div>
 
   if (!team) return <div className="grid gap-3" data-tour={tour}>
@@ -113,7 +176,7 @@ export function VideoChecker({ variant, platform, affiliateId, onSaved, tour }: 
   </div>
 
   return <Grid cols={2}>
-    <Panel title="Check a video" icon={VideoIcon} tour={tour} hint="Nothing leaves this browser">{form}</Panel>
+    <Panel title="Check a video" icon={VideoIcon} tour={tour} hint="The video file stays in this browser">{form}</Panel>
     <Panel title="Live result" icon={ListCheck} hint="Updates as you type"><div aria-live="polite">{result}</div></Panel>
   </Grid>
 }
@@ -129,7 +192,7 @@ export function AffiliatePicker({ value, onChange }: { value: Who | null; onChan
   const items = data?.affiliates.items ?? []
   useEffect(() => setActive(0), [q])
 
-  if (value) return <Field label="Creator">
+  if (value) return <Field label="Creator username">
     <div className="vf-chosen">
       <span className="min-w-0 flex items-center gap-2"><span className="hcf-trunc font-medium">@{value.handle}</span><Pill>{TIER_LABEL[value.tier]}</Pill></span>
       <Button size="sm" variant="ghost" icon={X} aria-label="Change creator" onClick={() => { onChange(null); setQ("") }} />
@@ -138,7 +201,7 @@ export function AffiliatePicker({ value, onChange }: { value: Who | null; onChan
 
   const choose = (w: Who) => { onChange(w); setOpen(false) }
   return <div className="vf-picker">
-    <Field label="Creator" hint="Search the affiliate database by handle, name or city.">
+    <Field label="Creator username" hint="Filled from the TikTok link when TikTok shares it. Otherwise search the affiliate database by handle, name or city.">
       <SearchInput label="Search creators" value={q} placeholder="Search handle or name" role="combobox" aria-expanded={open} aria-controls="vf-aff-list" aria-autocomplete="list"
         onChange={(e) => { setQ(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)} onBlur={() => window.setTimeout(() => setOpen(false), 120)}
         onKeyDown={(e) => {

@@ -347,9 +347,9 @@ function UploadSection({ me, setMe }: { me: Me | null; setMe: (id: string) => vo
   if (!me) return <><h2>Upload a video</h2><NeedsSignup setMe={setMe} text="Sign up to send videos and see your score." /></>
   return <>
     <h2>Upload a video</h2>
-    <p className="cp-lead">The checks run on your phone, in the browser. No AI. You see your score straight away.</p>
+    <p className="cp-lead">Paste your shop link first, check the caption, then add the video. Scoring uses rules only. The face tag uses a small face detector that runs on your phone. You see your score straight away.</p>
     <PlatformTabs value={platform} onChange={setPlatform} />
-    <VideoChecker key={platform} variant="creator" platform={platform} affiliateId={me.id} onSaved={() => completeStep("creator.upload-video")} />
+    <VideoChecker key={platform} variant="creator" platform={platform} affiliateId={me.id} creatorHandle={me.handle} onSaved={() => completeStep("creator.upload-video")} />
     <h3 className="hcf-section-title mb-0 mt-2">Your videos</h3>
     {me.videos.length === 0 ? <p className="sec text-[13px]">No videos yet.</p> : <ul className="cp-list hcf-card" aria-label="Your videos">
       {me.videos.map((v) => <li key={v.id}>

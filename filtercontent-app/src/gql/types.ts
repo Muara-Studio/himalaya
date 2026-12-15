@@ -1,6 +1,6 @@
 // Plain types for query results (what gql() returns). Store types are re-exported for enums.
-export type { Platform, Tier, AffiliateStatus, VideoStatus, SampleRoute, SampleStatus, Role, Check, ReviewerChecklist, Activity } from "@/store/types"
-import type { Affiliate as StoreAffiliate, Check, ReviewerChecklist, SampleRoute, SampleStatus, Platform, Tier, VideoStatus } from "@/store/types"
+export type { Platform, Tier, AffiliateStatus, VideoStatus, SampleRoute, SampleStatus, Role, Check, CheckState, ReviewerChecklist, Activity, FaceTag, TiktokVideo } from "@/store/types"
+import type { Affiliate as StoreAffiliate, Check, FaceTag, ReviewerChecklist, SampleRoute, SampleStatus, Platform, Tier, TiktokVideo, VideoStatus } from "@/store/types"
 
 export type Affiliate = StoreAffiliate & { passesChecks: boolean }
 
@@ -9,6 +9,8 @@ export interface Video {
   caption: string; link: string; tiktokLink: string | null; platform: Platform; commercialToggle: boolean; productId: string | null
   checks: Check[]; score: number; status: VideoStatus; reviewedBy: string | null; createdAt: string
   reviewerChecklist: ReviewerChecklist
+  faceTag: FaceTag | null
+  tiktokVideo: TiktokVideo | null
   affiliate: { id: string; handle: string; name: string; tier: Tier } | null
   product: { id: string; name: string; short: string } | null
 }

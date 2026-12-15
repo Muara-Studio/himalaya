@@ -5,11 +5,11 @@ import { useNavigate, useSearch } from "@tanstack/react-router"
 import { CircleCheck, CircleX, Eye, Inbox, Info, Video as VideoIcon } from "@/components/icons"
 import { Button, Checkbox, DetailList, Drawer, EmptyState, ErrorState, Grid, Loading, Notice, PageHead, Panel, Pill, Table, Tabs, Truncate, RowHint, toast, type Column } from "@/components/ui"
 import { completeStep } from "@/features/guide"
-import { CheckList, FrameStrip, PlatformTabs, playableUrl, statusReason, toParam, toPlatform, VideoChecker, VideoStatusPill } from "@/features/video"
+import { CheckList, FaceTagRow, FrameStrip, PlatformTabs, playableUrl, statusReason, toParam, toPlatform, VideoChecker, VideoStatusPill } from "@/features/video"
 import { useGql, useGqlMutation } from "@/gql/client"
 import { VIDEO_FIELDS } from "@/gql/fragments"
 import type { Platform, ReviewerChecklist, Video, VideoStatus } from "@/gql/types"
-import { MAX_SEC, MIN_SEC, PASS_MARK } from "@/lib/checks"
+import { BRAND_TAG_POINTS, faceTagDetail, FULL_SEC, isFail, MIN_SEC, PASS_MARK, RES_FULL_SIDE, RULES_ONLY_LINE, SOURCES } from "@/lib/checks"
 import { PLATFORM_LABEL, timeAgo, TIER_LABEL, VIDEO_STATUS_LABEL } from "@/lib/format"
 
 const QUEUE = /* GraphQL */ `
@@ -55,7 +55,7 @@ export function VideosPage() {
   ]
 
   return <>
-    <PageHead title="Videos" subtitle={`Check a creator video before it goes to GMV Max. The browser reads the file, the caption and the link. No AI. Pass mark ${PASS_MARK}%.`} />
+    <PageHead title="Videos" subtitle={`Check a creator video before it goes to GMV Max. Paste the link, check the creator and caption, add the file, and press Check content. ${RULES_ONLY_LINE} Pass mark ${PASS_MARK}%.`} />
     <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
       <PlatformTabs value={platform} onChange={setPlatform} counts={data ? counts : undefined} tour="videos-platform" />
       <span className="muted text-[13px]">{platform === "BOTH" ? "Both: one Shopee and one TikTok link, each checked on its own." : `${PLATFORM_LABEL[platform]} links only. The queue also lists videos made for both.`}</span>
@@ -83,15 +83,16 @@ export function VideosPage() {
 /** Plain words: which rules the browser checks, which a person checks. */
 function RulesSummary() {
   const auto = [
-    ["Length", `${MIN_SEC} to ${MAX_SEC} seconds. Read from the file. Required.`],
-    ["Himalaya link", "The link points to a Himalaya product on the chosen platform. Required."],
-    ["Vertical and sharp", "Vertical 9:16 and at least 720p. Read from the file."],
-    ["Caption", "#himalayaid with the product hashtag, @himalayaid, an ad label, and no restricted claim words."],
+    ["Length", `${MIN_SEC} s minimum, longer is better: full points from ${FULL_SEC} s. Read from the file. Required.`],
+    ["Link", "A Himalaya product link on Shopee, or the creator's own TikTok video link (yellow cart). Required."],
+    ["Vertical and sharp", `Vertical 9:16. Resolution earns more points up to ${RES_FULL_SIDE}p. Read from the file.`],
+    ["Caption", `#himalayaid (${BRAND_TAG_POINTS} points) and the product hashtag, @himalayaid, an ad label, and no restricted claim words.`],
+    ["Face or faceless", "A small face detector in this browser tags the video. It does not change the score."],
   ]
   const human = [
     ["Product visible", "A person looks at the frame strip or plays the video."],
     ["Pack in the first 3 s", "The pack shows before second 3."],
-    ["Face or faceless", "A tag for reporting. It does not change the score."],
+    ["Face or faceless", "Pre-filled from the face detector. A person can change it."],
     ["Decision", "Approve for GMV Max, or mark as not used."],
   ]
   const list = (items: string[][], icon: typeof CircleCheck) => <ul className="vf-rules">
@@ -99,10 +100,10 @@ function RulesSummary() {
   </ul>
   return <Panel title="What is automatic, what is human" icon={Info}>
     <Grid cols={2}>
-      <div className="grid gap-2 content-start"><h3 className="hcf-section-title mb-0">The browser checks (automatic, scored)</h3>{list(auto, CircleCheck)}</div>
+      <div className="grid gap-2 content-start"><h3 className="hcf-section-title mb-0">The browser checks (automatic)</h3>{list(auto, CircleCheck)}</div>
       <div className="grid gap-2 content-start"><h3 className="hcf-section-title mb-0">A person checks (not scored)</h3>{list(human, Eye)}</div>
     </Grid>
-    <p className="sec text-[13px] mt-4">If the length or the link fails, the video is not used. A restricted word always goes to a person. Otherwise a score of {PASS_MARK}% or more passes. There is no revision step: the creator posts a new video.</p>
+    <p className="sec text-[13px] mt-4">{RULES_ONLY_LINE} If the video is under {MIN_SEC} s or the link fails, the video is not used. A restricted word always goes to a person. Otherwise a score of {PASS_MARK}% or more passes. There is no revision step: the creator posts a new video.</p>
   </Panel>
 }
 
@@ -111,7 +112,8 @@ function VideoDrawer({ id, onClose }: { id: string | null; onClose: () => void }
   const v = data?.video
   // The reviewer checklist is shared by the body (form) and the footer (decision buttons).
   const [list, setList] = useState<ReviewerChecklist>({ productVisible: null, packInFirst3s: null, face: null })
-  useEffect(() => { if (v) setList({ ...v.reviewerChecklist }) }, [v?.id])
+  // Face or faceless is pre-filled from the face detector until a person chooses.
+  useEffect(() => { if (v) setList({ ...v.reviewerChecklist, face: v.reviewerChecklist.face ?? v.faceTag?.result ?? null }) }, [v?.id])
   const set = (patch: Partial<ReviewerChecklist>) => setList((l) => ({ ...l, ...patch }))
   return <Drawer open={!!id} onClose={onClose} title={v?.fileName ?? "Video"} subtitle={v ? (v.affiliate ? `@${v.affiliate.handle}, ${TIER_LABEL[v.affiliate.tier]}` : "No creator linked") : undefined}
     footer={v ? <ReviewActions video={v} list={list} onDone={onClose} /> : undefined}>
@@ -136,13 +138,15 @@ function VideoDetail({ video: v, list, set }: { video: Video; list: ReviewerChec
       <FrameStrip frames={v.frames} durationSec={v.durationSec} />
       {!v.frames.length && <small className="muted text-xs">No frames for seed videos. Frames are drawn when a file is checked.</small>}
     </section>
-    <DetailList items={[["Platform", v.platform === "BOTH" ? "Shopee and TikTok" : PLATFORM_LABEL[v.platform]], ["Product", v.product?.name ?? "Not matched"], ...links, ["Caption", v.caption || "No caption"], ["Checked", timeAgo(v.createdAt)], ...(v.reviewedBy ? [["Reviewed by", v.reviewedBy] as [string, string]] : [])]} />
-    <section><h3 className="hcf-section-title">Automatic checks</h3><CheckList checks={v.checks} caption={v.caption} /></section>
-    <ReviewerChecklistForm list={list} set={set} />
+    <DetailList items={[["Platform", v.platform === "BOTH" ? "Shopee and TikTok" : PLATFORM_LABEL[v.platform]], ["Product", v.product?.name ?? "Not matched"], ...links,
+      ...(v.tiktokVideo?.handle ? [["TikTok creator", `@${v.tiktokVideo.handle}${v.tiktokVideo.authorName ? `, ${v.tiktokVideo.authorName}` : ""}`] as [string, string]] : []),
+      ["Caption", v.caption || "No caption"], ["Checked", timeAgo(v.createdAt)], ...(v.reviewedBy ? [["Reviewed by", v.reviewedBy] as [string, string]] : [])]} />
+    <section><h3 className="hcf-section-title">Automatic checks</h3><CheckList checks={v.checks} caption={v.caption}>{v.faceTag && <FaceTagRow run={{ state: "done", tag: v.faceTag }} />}</CheckList></section>
+    <ReviewerChecklistForm list={list} set={set} detected={v.faceTag ? faceTagDetail(v.faceTag) : null} />
   </>
 }
 
-function ReviewerChecklistForm({ list, set }: { list: ReviewerChecklist; set: (p: Partial<ReviewerChecklist>) => void }) {
+function ReviewerChecklistForm({ list, set, detected }: { list: ReviewerChecklist; set: (p: Partial<ReviewerChecklist>) => void; detected: string | null }) {
   return <section className="vf-review" data-tour="videos-review">
     <div className="vf-review-row"><h3 className="hcf-section-title mb-0">Reviewer checklist</h3><Pill tone="info">Reviewer</Pill></div>
     <Checkbox label="Product visible" checked={!!list.productVisible} onChange={(e) => set({ productVisible: e.target.checked })} />
@@ -152,12 +156,13 @@ function ReviewerChecklistForm({ list, set }: { list: ReviewerChecklist; set: (p
       <Tabs label="Face or faceless" value={list.face ?? ("NONE" as never)} onChange={(f) => set({ face: f as "FACE" | "FACELESS" })}
         options={[{ value: "FACE", label: "Face" }, { value: "FACELESS", label: "Faceless" }]} />
     </div>
+    <small className="muted text-xs" data-face-prefill>{detected ? `Pre-filled ${SOURCES.faceDetector.toLowerCase()}. ${detected} Change it if it is wrong.` : "Choose by looking at the frames or the video."}</small>
   </section>
 }
 
 function ReviewActions({ video, list, onDone }: { video: Video; list: ReviewerChecklist; onDone: () => void }) {
   const review = useGqlMutation(REVIEW)
-  const requiredFail = video.checks.some((c) => c.required && !c.pass)
+  const requiredFail = video.checks.some((c) => c.required && isFail(c))
   const checklistDone = !!list.productVisible && !!list.packInFirst3s && !!list.face
   const run = async (decision?: "PASSED" | "NOT_USED") => {
     try {

@@ -19,14 +19,14 @@ export const GUIDE_STEPS: GuideStep[] = [
   // Himalaya team
   { id: "team.review-list", role: "TEAM", title: "Review Desha 17's monthly list", text: "Open the December list and read the automatic checks on each row.", to: "/submissions", doneWhen: "Opening #/submissions as Himalaya team" },
   { id: "team.decide", role: "TEAM", title: "Approve or reject", text: "Approve the names that pass every check. Reject the rest with a reason Desha 17 can read.", to: "/submissions", doneWhen: "decideAffiliates" },
-  { id: "team.check-video", role: "TEAM", title: "Check a video", text: "Upload a video or pick a sample, paste the caption and link, and read the score.", to: "/videos", doneWhen: "checkVideo or reviewVideo on #/videos" },
+  { id: "team.check-video", role: "TEAM", title: "Check a video", text: "Paste the TikTok or Shopee link, check the creator and caption, add the video or a sample, and press Check content.", to: "/videos", doneWhen: "checkVideo or reviewVideo on #/videos" },
   { id: "team.approve-sample", role: "TEAM", title: "Approve a sample", text: "Approve a sample request and follow it to delivered.", to: "/samples", doneWhen: "updateSample to APPROVED" },
   { id: "team.read-report", role: "TEAM", title: "Read the weekly report", text: "See GMV per creator, approved videos and the tier mix.", to: "/reports", doneWhen: "Opening #/reports" },
   // Creator
   { id: "creator.signup", role: "CREATOR", title: "Sign up and connect Shopee", text: "Create your creator account and connect your Shopee affiliate account.", to: "/creator/signup", doneWhen: "signUpCreator" },
   { id: "creator.copy-link", role: "CREATOR", title: "Copy your link", text: "Copy a Shopee or TikTok link for a Himalaya product.", to: "/creator/links", doneWhen: "Copy button on #/creator/links" },
   { id: "creator.request-samples", role: "CREATOR", title: "Request 3 SKUs", text: "Pick up to 3 products to try.", to: "/creator/samples", doneWhen: "requestSample" },
-  { id: "creator.upload-video", role: "CREATOR", title: "Upload a video and see the score", text: "The checks run in your browser. No AI.", to: "/creator/upload", doneWhen: "checkVideo from the creator portal" },
+  { id: "creator.upload-video", role: "CREATOR", title: "Upload a video and see the score", text: "Paste your shop link, check the caption, add the video, and press Check content. Scoring uses rules only.", to: "/creator/upload", doneWhen: "checkVideo from the creator portal" },
   { id: "creator.see-tier", role: "CREATOR", title: "See your tier", text: "See your tier, commission and what the next tier needs.", to: "/creator/tier", doneWhen: "Opening #/creator/tier" },
   // Desha 17
   { id: "desha.upload-list", role: "DESHA", title: "Upload the monthly list", text: "Upload a CSV or paste rows. The checks run on every row.", to: "/submissions", doneWhen: "submitList" },
@@ -50,7 +50,7 @@ export const TOURS: Record<Role, TourStop[]> = {
     { id: "t3", to: "/database", target: "database-filters", title: "One database for every agency", body: "Filter by tier, platform, agency, status and month. Open a row to see the record and its history." },
     { id: "t4", to: "/submissions", target: "submissions-checks", title: "Checks on every row", body: "Followers verified, duplicates across agencies, and Affiliate Center access run when the list is uploaded." },
     { id: "t5", to: "/submissions", target: "submissions-bulk", title: "Decide in bulk", body: "Approve every name that passes all checks in one step. Reject with a reason that Desha 17 sees." },
-    { id: "t6", to: "/videos", target: "videos-check", title: "Check a video", body: "Pick Shopee, TikTok or both, then upload a video. Length, format, link, hashtags and claim words are checked in the browser." },
+    { id: "t6", to: "/videos", target: "videos-check", title: "Check a video", body: "Pick Shopee, TikTok or both. Paste the TikTok Shop link, then the Shopee Shop link. The creator username and caption follow, then the video file and the commercial content label. Press Check content." },
     { id: "t7", to: "/samples", target: "samples-pipeline", title: "Samples", body: "Nano creators go through Seller Center. Larger tiers are shipped by hand." },
     { id: "t8", to: "/guide", target: "guide-list", title: "Your step-by-step guide", body: "Every step ticks itself when you do it in the demo. Reset the demo at any time from the top bar." },
   ],

@@ -8,7 +8,7 @@ export const AFFILIATE_FIELDS = /* GraphQL */ `
 `
 
 export const CHECK_FIELDS = /* GraphQL */ `
-  fragment CheckFields on Check { key label pass detail required weight source }
+  fragment CheckFields on Check { key label pass state detail required weight points source }
 `
 
 export const VIDEO_FIELDS = /* GraphQL */ `
@@ -16,6 +16,8 @@ export const VIDEO_FIELDS = /* GraphQL */ `
     id affiliateId fileName durationSec width height frames caption link tiktokLink platform commercialToggle productId
     checks { ...CheckFields } score status reviewedBy createdAt
     reviewerChecklist { productVisible packInFirst3s face }
+    faceTag { result framesWithFace framesChecked }
+    tiktokVideo { state handle authorName thumbnailUrl }
     affiliate { id handle name tier }
     product { id name short }
   }

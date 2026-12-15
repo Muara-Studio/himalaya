@@ -23,11 +23,11 @@ export const sampleVideos: SampleVideo[] = [
     durationSec: 30,
     width: 1080,
     height: 1920,
-    label: "30 s, passes every check",
+    label: "30 s, passes",
     caption: "Gel texture with Micro Boba, nice to use in the morning. It helps care for my skin. #himalayaid #himalayamicroboba #iklan @himalayaid",
     link: "https://id.shp.ee/hmBoba05",
     commercialToggle: false,
-    expect: "Passes every check. Score 100.",
+    expect: "Passes. Score 92: 30 s earns 12 of the 20 length points."
   },
   {
     id: "restricted",
@@ -49,11 +49,11 @@ export const sampleVideos: SampleVideo[] = [
     durationSec: 75,
     width: 1920,
     height: 1080,
-    label: "75 s landscape, too long, non-Himalaya link",
+    label: "75 s landscape, non-Himalaya link",
     caption: "My night routine with turmeric. #himalayaid #himalayaturmeric @himalayaid",
     link: "https://shopee.co.id/other-brand-serum-i.12345.67890",
     commercialToggle: true,
-    expect: "Not used. Too long, landscape 16:9, and the link is not a Himalaya product.",
+    expect: "Not used. The link is not a Himalaya product. 75 s earns the full length points; landscape 16:9 fails the vertical check.",
   },
 ]
 

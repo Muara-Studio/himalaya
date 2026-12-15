@@ -11,7 +11,7 @@ Published at https://muara-studio.github.io/himalaya/filtercontent/ (noindex).
 - **Video detection works on a real uploaded file.**
   - The tester picks a video file. The duration is read from the file in the browser (HTMLVideoElement `loadedmetadata`).
   - The tester pastes a caption and a link.
-  - The checks run in the browser, with no AI. See "Video checks".
+  - The checks run in the browser. Scoring uses rules only. The face tag uses a small face detector that runs in this browser. See "Video checks".
   - Ready-made sample videos are also available. They are short MP4s generated locally (ffmpeg), plain colour cards with a label, no people. Use at least three: one too short, one good, one too long. They are 1080x1920; the too-long one is 1920x1080 so it also fails the vertical check.
 - **Scope v1: the full Content Filter**
   - Himalaya team dashboard plus the creator portal.
@@ -32,7 +32,8 @@ Published at https://muara-studio.github.io/himalaya/filtercontent/ (noindex).
 ## Stack
 - Vite + React 19 + TypeScript + Tailwind v4 + TanStack Router with **hash history**, because GitHub Pages serves a subpath. Vite `base: './'`.
 - `graphql` package for the schema and execution. Optionally a small `useQuery`/`useMutation` hook over it, or TanStack Query wrapping `graphql()` calls.
-- No backend, no network calls. It must also work when the network is off after the first load.
+- No backend. It must also work when the network is off after the first load.
+- One network call (16 Dec review): a pasted TikTok video link is looked up with TikTok oEmbed (`GET https://www.tiktok.com/oembed?url=...`, CORS `*`). Offline it fails softly. TikTok's player loads only when the person clicks "Load TikTok player". No other third-party calls; the face model is self-hosted.
 - Build: `npm run build`, which writes to `../filtercontent/`. Add `<meta name="robots" content="noindex">`.
 
 ## Domain facts
@@ -88,15 +89,37 @@ Mutations:
 
 Every mutation is logged in an activity log (who, what, when), shown on the overview and the record pages.
 
-## Video checks (no AI)
-- **Duration 15–60 s:** read from the file. Fail if outside the range.
+## Video checks (rules only, updated 16 Dec after Thomas's review)
+Scoring uses rules only. The face tag uses a small face detector that runs in this browser.
+
+Every check has `weight` (maximum points), `points` (earned) and `state` (PASS, PARTIAL, FAIL). The score is the earned points over the maximum. PARTIAL shows amber with "3 / 10 pts".
+
+- **Length (15 s minimum, longer is better), 20 points, required:** read from the file. Under 15 s: 0 points and the video is not used. 15 s earns 8 points, rising in a straight line to 20 at 60 s. There is no upper limit: 60 s and longer earn 20 (a 138 s video earns 20).
+- **Resolution, 10 points, not required:** the short side decides. 360 px or less earns 0, rising in a straight line to 10 at 1080 px. For example 576 px earns 3 and 720 px earns 5. Partial detail: "576 px short side. Downloaded copies are often lower than the original."
+- **Link first, then the file** (16 Dec): the link field(s) sit above the video file in "Check a video" and the creator upload.
+- **TikTok link check:** the creator's own TikTok video link is the official one (the product is attached through the yellow cart).
+  - It passes when the link is a valid `tiktok.com/@user/video/<id>` link (TikTok's redirect may leave the user empty: `tiktok.com/@/video/<id>`).
+  - oEmbed confirmed (creator present): "TikTok video by @handle. Yellow-cart product is confirmed from the TikTok Shop affiliate report in the live system."
+  - oEmbed failed or offline: "Link format is valid; video not confirmed (offline)." oEmbed answered without a creator: "Link format is valid; video not confirmed (TikTok sent no creator)."
+  - `vt.tiktok.com` and `vm.tiktok.com` short links pass the format check with "Short link, video not confirmed in this demo." The browser cannot resolve them: oEmbed answers them with a 400 without a CORS header, and the redirect has no CORS header either. The UI says: "Open the link and copy the full tiktok.com/@user/video/... address to load the preview."
+  - The old registered product links (TikTok Shop product pages, registered vt.tiktok.com links) still pass.
+- **Caption and creator from TikTok:** oEmbed `title` fills the caption (still editable), `author_unique_id` / `author_name` give the creator, `thumbnail_url` is shown. The handle is looked up in the affiliate database: found selects that affiliate, otherwise "@handle is not in the affiliate database yet". States: loading, "Caption and creator from TikTok", "Could not reach TikTok. Paste the caption yourself."
+  - **Seen 16 Dec 2026:** TikTok oEmbed often answers with only `embed_product_id`, `type` and `html`, with no title, author or thumbnail (Thomas's video 7627930071541583124 and others). Then the UI says "TikTok did not share the caption or creator for this link. Paste the caption.", shows the video id, and offers TikTok's player built from the id (`https://www.tiktok.com/player/v1/<id>`, never their html), loaded on click.
+  - In the live system the caption, creator and length come from the TikTok Display API after the creator connects TikTok.
+  - Shopee has no public oEmbed. The Shopee tab says so in one line; the caption stays manual.
+- **Face or faceless tag** (16 Dec): MediaPipe Tasks Vision face detector (`@mediapipe/tasks-vision` 1.4.0, BlazeFace short range). The wasm and the `.tflite` are self-hosted in `public/models/` and lazy-loaded when a video is checked. 8 frames are sampled across the video. A face in 2 or more frames means Face; the detail says "a face in 5 of 8 frames". Source: "From the video file (on-device face detector)". Not scored. Stored on `Video.faceTag`; the reviewer checklist pre-fills face or faceless from it and a person can change it. If the model fails to load, the reviewer chooses by hand. The library's usage logging to Google is cut out at build time (`vite.config.ts`).
+- **"Check content"** is the button that stores the result (team and creator portal), renamed from "Save result" and "Send for review".
+
+Earlier rules (15 Dec), with the changes above applied:
+- **Duration 15–60 s:** replaced by the length scale above.
 - **Himalaya product link present:** the link matches a Himalaya product URL pattern.
   - Shopee: `shopee.co.id/...himalaya...`, `shope.ee/...` short links that are registered in the product table, or an `id.shp.ee/...` registered link.
   - TikTok: `vt.tiktok.com/...` or a TikTok Shop product link registered in the table.
   - Seed each product with one Shopee and one TikTok example link, and show "Copy" in the creator portal.
   - Unknown or non-Himalaya links fail, and the reason is shown.
-- **Hashtags:** the caption contains `#himalayaid` (case-insensitive) and the variant hashtag.
-- **Mention:** `@himalayaid` (case-insensitive).
+- **Hashtags, 12 points:** `#himalayaid` alone earns 8; the variant hashtag adds 4. The detail names what is missing.
+- **Mention, 8 points:** `@himalayaid`.
+- **Caption matching** (16 Dec): the caption is normalised first (NFKC, zero-width characters U+200B to U+200D, U+FEFF and U+2060 removed, full-width ＃ and ＠ made plain). Tags match case-insensitively with no character needed before them, so "care#himalayaid", "#himalayaid#neem", "@himalayaid." and "(@himalayaid)" count. A following letter, digit or underscore blocks a match (`#himalayaidn`, `@himalayaid_x`); "." or "#" does not.
 - **Restricted words:** fail on `cures`, `removes`, `menyembuhkan`, `menghilangkan`, `antibacterial`, `7 days`, `before after`. Suggest a safer word for each, e.g. "helps care for".
 - **Ad label:** the caption has `#ad` or `#iklan`, or the "commercial content" toggle is on.
 - **Platform panel** (added 16 Dec): the video and affiliate-link check starts with tabs "Shopee" | "TikTok" | "Both".
@@ -106,12 +129,12 @@ Every mutation is logged in an activity log (who, what, when), shown on the over
   - The chosen platform is saved on `Video.platform` (SHOPEE, TIKTOK, BOTH) and filters the queue on `#/videos` (tabs). A Shopee or TikTok filter also lists BOTH videos.
   - The tab is in the URL, e.g. `#/videos?platform=shopee`, so the guide can deep-link to it.
 - **Vertical 9:16** (added 16 Dec): read from the file (`videoWidth`, `videoHeight`). Pass when height > width and the ratio is close to 9:16 (within 0.06 of 0.5625).
-- **Minimum 720p** (added 16 Dec): the short side is at least 720 px.
+- **Minimum 720p** (added 16 Dec): replaced the same day by the resolution scale above.
 - **Frame strip for the reviewer** (added 16 Dec): 4 thumbnails at 0.5 s, 1.5 s, 2.5 s and the middle of the video, drawn on a canvas (seek plus drawImage), stored as small JPEG dataURLs in `Video.frames`. The reviewer uses them to tick "pack shown in first 3 s" and "product visible".
 - **Source on every check** (added 16 Dec): `Check.source` is "From the video file", "From the caption", "From the link" or "Reviewer". The UI shows it next to each rule.
-- **Human checklist** for the reviewer: product visible, pack shown in the first 3 s, face or faceless tag.
-- **Weights:** duration 20, link 20, vertical 10, 720p 10, hashtags 12, mention 8, restricted words 12, ad label 8 (total 100). The reviewer checklist is not scored.
-- **Score:** weighted, with the pass mark 65% and both required checks (duration, link) met. Status is PASSED, NEEDS_REVIEW or NOT_USED. There is no "revision" action.
+- **Human checklist** for the reviewer: product visible, pack shown in the first 3 s, face or faceless (pre-filled from the face detector).
+- **Weights (maximum points):** length 20, link 20, vertical 10, resolution 10, hashtags 12, mention 8, restricted words 12, ad label 8 (total 100). The reviewer checklist and the face tag are not scored.
+- **Score:** earned points out of 100, with the pass mark 65% and both required checks (length, link) not failed. Status is PASSED, NEEDS_REVIEW or NOT_USED. There is no "revision" action.
 
 ## Step-by-step guide
 - A first-visit guided tour, with coach marks spotlighting the real UI, for both roles. Use a role switcher in the top bar: "Himalaya team" / "Creator view" / "Desha 17".

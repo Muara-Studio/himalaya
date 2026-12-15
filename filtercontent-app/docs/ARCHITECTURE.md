@@ -51,6 +51,7 @@ src/
   lib/csv.ts            downloadCsv(), parseCsv()
   pages/                one file per route (stubs marked STUB at the top)
 public/fonts            Inter (OFL)
+public/models           MediaPipe vision wasm + loader (from @mediapipe/tasks-vision 1.4.0) and blaze_face_short_range.tflite, about 15.3 MB
 public/samples          sample-10s.mp4 (1080x1920), sample-30s.mp4 (1080x1920), sample-75s.mp4 (1920x1080)
 tools/                  make-samples.sh, check.mjs, check-flows.mjs
 ```
@@ -105,8 +106,10 @@ Read search params with `useSearch({ strict: false }) as Record<string, string |
 
 ## Video checks (`src/lib/checks.ts`)
 - `runChecks(input, products)` returns `{ checks, score, status, product, platform }`. Input: `durationSec, width, height, caption, platform?, link, tiktokLink?, commercialToggle`.
-- Checks, each with `source`: duration 15 to 60 s (required, file), vertical 9:16 (file), at least 720p (file), Himalaya link (required, link), hashtags `#himalayaid` + variant (caption), `@himalayaid` (caption), restricted words with suggestions (caption), ad label `#ad`/`#iklan` or the commercial toggle (caption).
-- Status: a failed required check is NOT_USED; a restricted word is NEEDS_REVIEW; otherwise score >= 65 is PASSED, else NEEDS_REVIEW.
+- Checks, each with `source`, `weight` (max), `points` (earned) and `state` (PASS, PARTIAL, FAIL): length scale 15 s = 8 to 60 s = 20 (required, file), vertical 9:16 (file), resolution scale 360 px = 0 to 1080 px = 10 (file), link (required, link; TikTok video links via `lib/tiktok.ts`), hashtags `#himalayaid` 8 + variant 4 (caption), `@himalayaid` (caption), restricted words with suggestions (caption), ad label `#ad`/`#iklan` or the commercial toggle (caption). Captions are normalised (`normalizeCaption`, `hasTag`).
+- Status: a required check in state FAIL is NOT_USED (`isFail`); a restricted word is NEEDS_REVIEW; otherwise score >= 65 is PASSED, else NEEDS_REVIEW.
+- TikTok: `lib/tiktok.ts` (link kinds, `fetchOembed`, `parseOembed`, `playerUrl`), `features/video/use-tiktok.ts` (debounced lookup; short links skipped). `runChecks` takes the answer as `tiktok`.
+- Face tag: `lib/face.ts` `detectFaceTag(url, durationSec)` lazy-loads `@mediapipe/tasks-vision` and `public/models/*` (self-hosted), samples 8 frames with `seekAndDraw` from `lib/video-file.ts`, and returns `faceTagOf(hits, frames)`. Stored as `Video.faceTag`. `vite.config.ts` `mediapipeNoLog()` removes the library's usage logging.
 - Reviewer checklist as checks: `reviewerChecks(list)` (source "Reviewer", not scored).
 - Platform-aware links: `matchProductLink(link, products, "SHOPEE" | "TIKTOK")`, `checkLinks(platform, { link, tiktokLink }, products)`, `PLATFORM_HINTS[platform]`, `platformName()`.
 - Reading a real file: `readVideoFile(file | url)` in `lib/video-file.ts` gives `durationSec, width, height, frames[4]` (JPEG dataURLs at 0.5 s, 1.5 s, 2.5 s, middle). Pass `width`, `height` and `frames` to `checkVideo`.

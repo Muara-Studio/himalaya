@@ -11,6 +11,10 @@ export const typeDefs = /* GraphQL */ `
   enum Decision { APPROVE REJECT }
   enum Role { TEAM DESHA CREATOR }
   enum Face { FACE FACELESS }
+  "PASS: full points. PARTIAL: some points. FAIL: no points (a failed required check means Not used)."
+  enum CheckState { PASS PARTIAL FAIL }
+  "FOUND: oEmbed gave the creator. LIMITED: TikTok answered without the creator or caption. FAILED: TikTok could not be reached."
+  enum TiktokState { FOUND LIMITED FAILED }
 
   type Activity {
     id: ID!
@@ -94,9 +98,28 @@ export const typeDefs = /* GraphQL */ `
     pass: Boolean!
     detail: String!
     required: Boolean!
+    "Maximum points."
     weight: Int!
+    "Points earned, 0 to weight. The score adds these up."
+    points: Int!
+    state: CheckState!
     "From the video file, From the caption, From the link, or Reviewer."
     source: String!
+  }
+
+  "Face or faceless from the on-device face detector. A tag only, not scored."
+  type FaceTag {
+    result: Face!
+    framesWithFace: Int!
+    framesChecked: Int!
+  }
+
+  "What TikTok oEmbed said about the TikTok video link."
+  type TiktokVideo {
+    state: TiktokState!
+    handle: String
+    authorName: String
+    thumbnailUrl: String
   }
 
   type ReviewerChecklist {
@@ -129,6 +152,9 @@ export const typeDefs = /* GraphQL */ `
     score: Int!
     status: VideoStatus!
     reviewerChecklist: ReviewerChecklist!
+    "From the on-device face detector. Null when it did not run. The reviewer checklist pre-fills face or faceless from it."
+    faceTag: FaceTag
+    tiktokVideo: TiktokVideo
     reviewedBy: String
     createdAt: String!
   }
@@ -227,6 +253,22 @@ export const typeDefs = /* GraphQL */ `
     link: String!
     tiktokLink: String
     commercialToggle: Boolean = false
+    faceTag: FaceTagInput
+    "The oEmbed answer for the TikTok link, if it was looked up. Used by the TikTok link check."
+    tiktokVideo: TiktokVideoInput
+  }
+
+  input FaceTagInput {
+    result: Face!
+    framesWithFace: Int!
+    framesChecked: Int!
+  }
+
+  input TiktokVideoInput {
+    state: TiktokState!
+    handle: String
+    authorName: String
+    thumbnailUrl: String
   }
 
   type Mutation {

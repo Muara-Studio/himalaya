@@ -5,7 +5,7 @@ import { runChecks } from "../lib/checks"
 import { PRODUCTS } from "./products"
 import type { Activity, Affiliate, AffiliateStatus, Db, Platform, SampleRequest, SampleStatus, Tier, Video } from "./types"
 
-export const SEED_VERSION = 7 // 7: sample requests mix both routes, newest requests still waiting (samples page agent, 16 Dec)
+export const SEED_VERSION = 8 // 8: checks earn points (length and resolution scales, partial hashtags), face tag (16 Dec review). 7: 7: sample requests mix both routes, newest requests still waiting (samples page agent, 16 Dec)
 export const CURRENT_MONTH = "2026-12"
 export const TODAY = "2026-12-16"
 export const AGENCY = "Desha 17"
@@ -151,6 +151,7 @@ export function buildSeed(): Db {
       checks: res.checks, score: res.score, status: res.status,
       reviewerChecklist: reviewed ? { productVisible: true, packInFirst3s: true, face: i === 1 ? "FACELESS" : "FACE" } : { productVisible: null, packInFirst3s: null, face: null },
       reviewedBy: reviewed ? "Himalaya team" : null,
+      faceTag: null, tiktokVideo: null,
       createdAt: ago(12 - i, 9 + (i % 8)),
     }
   })

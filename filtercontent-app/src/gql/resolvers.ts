@@ -1,11 +1,12 @@
 // Resolvers for every query and mutation in schema.ts, over the local store.
 // buildSchema resolvers: a root function gets (args, context). Nested fields that need a lookup
 // are added as functions by the view helpers below (graphql-js calls them).
-import { runChecks } from "@/lib/checks"
+import { isFail, runChecks } from "@/lib/checks"
+import type { TiktokLookup } from "@/lib/tiktok"
 import { monthLabel } from "@/lib/format"
 import { CURRENT_MONTH, COMMISSION, AGENCY, tierFor } from "@/store/seed"
 import { getDb, logActivity, mutate, nextId, resetDb } from "@/store/store"
-import type { Affiliate, AffiliateStatus, Db, Platform, Role, SampleRequest, SampleStatus, Tier, Video, VideoStatus } from "@/store/types"
+import type { Affiliate, AffiliateStatus, Db, FaceTag, Platform, Role, SampleRequest, SampleStatus, Tier, TiktokVideo, Video, VideoStatus } from "@/store/types"
 
 export interface GqlContext {
   role: Role
@@ -206,9 +207,13 @@ export const rootValue = {
     })
   },
 
-  checkVideo({ input }: { input: { affiliateId?: string; fileName: string; durationSec: number; width: number; height: number; frames?: string[]; caption: string; platform: Platform; link: string; tiktokLink?: string | null; commercialToggle?: boolean } }, ctx: GqlContext) {
+  checkVideo({ input }: { input: { affiliateId?: string; fileName: string; durationSec: number; width: number; height: number; frames?: string[]; caption: string; platform: Platform; link: string; tiktokLink?: string | null; commercialToggle?: boolean; faceTag?: FaceTag | null; tiktokVideo?: TiktokVideo | null } }, ctx: GqlContext) {
     return mutate((db) => {
-      const res = runChecks({ ...input, commercialToggle: !!input.commercialToggle }, db.products)
+      const tv = input.tiktokVideo ?? null
+      const tiktok: TiktokLookup | null = !tv ? null
+        : tv.state === "FOUND" ? { state: "FOUND", handle: tv.handle ?? "", authorName: tv.authorName ?? "", title: "", thumbnailUrl: tv.thumbnailUrl ?? "" }
+        : tv.state === "LIMITED" ? { state: "LIMITED", videoId: "" } : { state: "FAILED" }
+      const res = runChecks({ ...input, commercialToggle: !!input.commercialToggle, tiktok }, db.products)
       const aff = input.affiliateId ? db.affiliates.find((a) => a.id === input.affiliateId) : undefined
       const video: Video = {
         id: nextId(db, "vid"), affiliateId: aff?.id ?? null, fileName: input.fileName,
@@ -217,6 +222,8 @@ export const rootValue = {
         commercialToggle: !!input.commercialToggle, productId: res.product?.id ?? null,
         checks: res.checks, score: res.score, status: res.status,
         reviewerChecklist: { productVisible: null, packInFirst3s: null, face: null }, reviewedBy: null,
+        faceTag: input.faceTag ? { result: input.faceTag.result, framesWithFace: input.faceTag.framesWithFace, framesChecked: input.faceTag.framesChecked } : null,
+        tiktokVideo: tv ? { state: tv.state, handle: tv.handle ?? null, authorName: tv.authorName ?? null, thumbnailUrl: tv.thumbnailUrl ?? null } : null,
         createdAt: new Date().toISOString(),
       }
       db.videos.unshift(video)
@@ -232,7 +239,7 @@ export const rootValue = {
       if (checklist) v.reviewerChecklist = { ...v.reviewerChecklist, ...Object.fromEntries(Object.entries(checklist).filter(([, x]) => x !== undefined)) }
       if (decision) {
         if (decision === "NEEDS_REVIEW") throw new Error("Choose PASSED or NOT_USED.")
-        if (decision === "PASSED" && v.checks.some((c) => c.required && !c.pass)) throw new Error("A video that fails the length or link check cannot pass.")
+        if (decision === "PASSED" && v.checks.some((c) => c.required && isFail(c))) throw new Error("A video that fails the length or link check cannot pass.")
         v.status = decision
       }
       v.reviewedBy = ctx.actor

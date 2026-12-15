@@ -24,6 +24,8 @@ for (const width of [1440, 390]) {
   const pass = (key) => page.locator(`[aria-label="Live check results"] [data-check="${key}"]`).getAttribute("data-pass")
   const readout = (k) => page.locator(`[data-readout="${k}"]`).innerText()
   const score = () => page.locator(".vf-score-value").first().innerText()
+  // Visual order (top to bottom by position on screen), not only DOM order.
+  const inOrder = (sels) => page.evaluate((sels) => { const ys = sels.map((s) => { const el = document.querySelector(s); if (!el) return NaN; const r = (el.getClientRects().length ? el : el.parentElement).getBoundingClientRect(); return r.top }); return ys.every((y, i) => !Number.isNaN(y) && (i === 0 || y > ys[i - 1])) || JSON.stringify(ys) }, sels)
 
   await page.goto(base + "#/videos?platform=shopee&tour=off", { waitUntil: "networkidle" })
   await page.evaluate(() => localStorage.setItem("hcf:tour-seen", JSON.stringify(["TEAM", "DESHA", "CREATOR"])))
@@ -34,8 +36,8 @@ for (const width of [1440, 390]) {
     // Samples: real files read in the browser
     const cases = [
       ["restricted", "10 s", "1080 x 1920", { duration: "false", vertical: "true", resolution: "true" }],
-      ["good", "30 s", "1080 x 1920", { duration: "true", vertical: "true", resolution: "true" }],
-      ["foreign-link", "75 s", "1920 x 1080", { duration: "false", vertical: "false", resolution: "true" }],
+      ["good", "30 s", "1080 x 1920", { duration: "partial", vertical: "true", resolution: "true" }],
+      ["foreign-link", "75 s", "1920 x 1080", { duration: "true", vertical: "false", resolution: "true" }],
     ]
     for (const [id, len, frame, want] of cases) {
       await page.click(`[data-sample="${id}"]`)
@@ -46,12 +48,17 @@ for (const width of [1440, 390]) {
       log("    score", await score(), "link", await pass("link.shopee"))
       await shot("sample-" + id, true)
     }
-    // A real file from disk through the file input
+    // Link first (the field sits above the file picker), then a real file from disk through the file input
+    await page.getByRole("button", { name: "Clear" }).click()
+    expect("shopee tab order: Shopee link, creator, caption, video file, label, Check content", true === await inOrder(['input[name="shopee-link"]', '.vf-form [role="combobox"]', 'textarea[name="caption"]', '[data-testid="video-file"]', '.vf-form .hcf-switch, .vf-form [role="switch"], .vf-form input[type="checkbox"]', '.vf-foot .hcf-btn.is-primary']))
+    await page.fill('input[name="shopee-link"]', "https://id.shp.ee/hmNeem01")
+    expect("shopee: caption stays manual", (await page.locator(".vf-lookup-note").innerText()).startsWith("Shopee has no public link preview"))
     await page.setInputFiles('[data-testid="video-file"]', samples + "sample-30s.mp4")
     await page.waitForFunction(() => document.querySelector('[data-readout="Length"]')?.textContent === "30 s", null, { timeout: 15000 })
-    expect("file input 30 s passes duration", (await pass("duration")) === "true")
+    expect("file input 30 s: 12 of 20 length points", (await pass("duration")) === "partial" && (await page.locator('[aria-label="Live check results"] [data-check="duration"]').getAttribute("data-points")) === "12")
+    await page.waitForFunction(() => ["FACE", "FACELESS", "failed"].includes(document.querySelector('[data-check="faceTag"]')?.getAttribute("data-face") ?? ""), null, { timeout: 60000 })
+    expect("sample card video tagged faceless", (await page.locator('[data-check="faceTag"]').getAttribute("data-face")) === "FACELESS", await page.locator('[data-check="faceTag"] p').innerText())
     // Restricted words (with a good link, so only the words hold it)
-    await page.fill('input[name="shopee-link"]', "https://id.shp.ee/hmNeem01")
     await page.fill('textarea[name="caption"]', "This neem cures acne in 7 days #himalayaid #himalayaneem @himalayaid #ad")
     expect("restricted words fail", (await pass("words")) === "false")
     expect("safer word shown", (await page.locator(".vf-swaps").innerText()).includes("helps care for"))
@@ -64,17 +71,17 @@ for (const width of [1440, 390]) {
     // Good: fix both, choose a creator, save
     await page.fill('textarea[name="caption"]', "Neem helps care for my skin. #himalayaid #himalayaneem @himalayaid #iklan")
     await page.fill('input[name="shopee-link"]', "https://id.shp.ee/hmNeem01")
-    expect("good live score 100", (await score()).startsWith("100"), await score())
+    expect("good live score 92 (30 s earns 12 of 20)", (await score()).startsWith("92"), await score())
     await page.getByRole("combobox").fill("a")
     await page.locator(".vf-picker-list [role=option]").first().click()
-    await page.getByRole("button", { name: "Save result" }).click()
+    await page.getByRole("button", { name: "Check content" }).click()
     await page.waitForSelector(".hcf-drawer[open] .vf-player", { timeout: 5000 })
     await page.waitForTimeout(400)
     expect("drawer frames drawn", (await page.locator(".hcf-drawer[open] .vf-frames img").count()) === 4)
     await shot("drawer")
     await page.locator(".hcf-drawer[open]").getByLabel("Product visible").check()
     await page.locator(".hcf-drawer[open]").getByLabel("Pack shown in the first 3 s").check()
-    await page.locator(".hcf-drawer[open]").getByRole("tab", { name: "Faceless" }).click()
+    expect("drawer face pre-filled faceless", (await page.locator('.hcf-drawer[open] [role="tab"][aria-selected="true"]').allInnerTexts()).includes("Faceless"))
     await page.getByRole("button", { name: "Approve for GMV Max" }).click()
     await page.waitForTimeout(300)
     expect("drawer closed after approve", (await page.locator(".hcf-drawer[open]").count()) === 0)
@@ -84,7 +91,8 @@ for (const width of [1440, 390]) {
     expect("url has platform=both", page.url().includes("platform=both"), page.url())
     await page.click('[data-sample="good"]')
     await page.waitForFunction(() => document.querySelector('[data-readout="Length"]')?.textContent === "30 s", null, { timeout: 15000 })
-    await page.fill('input[name="tiktok-link"]', "https://vt.tiktok.com/ZSnotHimalaya/")
+    expect("both tab order: TikTok Shop link first, then Shopee Shop link", true === await inOrder(['input[name="tiktok-link"]', 'input[name="shopee-link"]', '.vf-form [role="combobox"]', 'textarea[name="caption"]', '[data-testid="video-file"]']))
+    await page.fill('input[name="tiktok-link"]', "https://www.tiktok.com/@nothimalaya")
     expect("both: shopee link passes", (await pass("link.shopee")) === "true")
     expect("both: tiktok link fails", (await pass("link.tiktok")) === "false", await page.locator('[data-check="link.tiktok"] p').innerText())
     expect("both: not used", (await page.locator(".vf-score .hcf-pill").first().innerText()) === "Not used")
@@ -125,9 +133,12 @@ for (const width of [1440, 390]) {
   expect(`[${width}] sample requested`, true)
   await shot("creator-samples")
   await page.locator(".cp-tabbar").getByRole("link", { name: "Upload" }).click()
+  expect(`[${width}] creator order: link, creator, caption, video file, Check content`, (await inOrder(['input[name="shopee-link"], input[name="tiktok-link"]', '#vf-creator-label', 'textarea[name="caption"]', '[data-testid="video-file"]', '.vf-foot .hcf-btn.is-primary'])) === true)
+  expect(`[${width}] no "Save result" anywhere`, !(await page.content()).includes("Save result"))
   await page.click('[data-sample="good"]')
   await page.waitForFunction(() => document.querySelector('[data-readout="Length"]')?.textContent === "30 s", null, { timeout: 15000 })
-  await page.getByRole("button", { name: "Send for review" }).click()
+  await page.waitForFunction(() => ["FACE", "FACELESS", "failed"].includes(document.querySelector('[data-check="faceTag"]')?.getAttribute("data-face") ?? ""), null, { timeout: 60000 })
+  await page.getByRole("button", { name: "Check content" }).click()
   await page.waitForTimeout(400)
   expect(`[${width}] creator video listed`, (await page.locator('[aria-label="Your videos"] li').count()) >= 1)
   await shot("creator-upload")

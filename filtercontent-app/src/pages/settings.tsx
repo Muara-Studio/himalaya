@@ -5,6 +5,7 @@ import { Button, DetailList, Dialog, Grid, PageHead, Panel, Pill, Table, toast }
 import { PROGRAMME_RULES, resetGuide } from "@/features/guide"
 import { setCreatorId } from "@/app/role"
 import { gql, queryClient } from "@/gql/client"
+import { RULES_ONLY_LINE } from "@/lib/checks"
 import { PREFIX } from "@/store/store"
 import { SEED_VERSION } from "@/store/seed"
 import { version } from "../../package.json"
@@ -47,8 +48,9 @@ export function SettingsPage() {
         </Panel>
         <Panel title="About this demo" icon={Info} className="h-full">
           <DetailList items={[
-            ["Runs", "Offline, in your browser. There is no server and no network call."],
-            ["Your data", `Stays in this browser (localStorage, about ${kb} KB). Nothing is sent anywhere.`],
+            ["Runs", "In your browser. There is no server. The only network call asks TikTok for a pasted TikTok link's caption and creator."],
+            ["Your data", `Stays in this browser (localStorage, about ${kb} KB). Video files are never uploaded.`],
+            ["Face tag", "A small face detector (MediaPipe, BlazeFace) runs in this browser. Its files come from this site, not a third party."],
             ["Data", "Sample data. Names, handles, followers and GMV are made up. Totals match the programme plan."],
             ["Built by", "Albarsha, for Himalaya. Desha 17 is shown as the agency."],
           ]} />
@@ -56,7 +58,7 @@ export function SettingsPage() {
       </Grid>
 
       <Panel title="Automatic or human" icon={ListCheck} pad={false} count={PROGRAMME_RULES.length}
-        hint="Automatic rules run in the browser, without AI. A person makes every decision.">
+        hint={`${RULES_ONLY_LINE} A person makes every decision.`}>
         <Table label="Rules and who applies them" rows={PROGRAMME_RULES} rowKey={(r) => r.rule} columns={[
           { key: "rule", label: "Rule", cell: (r) => <span className="font-medium">{r.rule}</span> },
           { key: "who", label: "Applied by", cell: (r) => r.automatic ? <Pill tone="brand">Automatic</Pill> : <Pill tone="info">Human</Pill> },

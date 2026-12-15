@@ -45,13 +45,21 @@ export interface Product {
   registeredLinks: string[] // short links registered in the product table
 }
 
+/** PASS: full points. PARTIAL: some points (shown amber). FAIL: no points; a failed required check means Not used. */
+export type CheckState = "PASS" | "PARTIAL" | "FAIL"
+
 export interface Check {
   key: string
   label: string
+  /** True only at full points (state PASS). */
   pass: boolean
+  state: CheckState
   detail: string
   required: boolean
+  /** Maximum points. */
   weight: number
+  /** Points earned, 0 to weight. */
+  points: number
   /** "From the video file" | "From the caption" | "From the link" | "Reviewer" */
   source: string
 }
@@ -84,8 +92,26 @@ export interface Video {
   score: number
   status: VideoStatus
   reviewerChecklist: ReviewerChecklist
+  /** Face or faceless from the on-device face detector. Null when it did not run or could not load. */
+  faceTag: FaceTag | null
+  /** What TikTok oEmbed said about the TikTok video link, when one was looked up. */
+  tiktokVideo: TiktokVideo | null
   reviewedBy: string | null
   createdAt: string
+}
+
+export interface FaceTag {
+  result: "FACE" | "FACELESS"
+  framesWithFace: number
+  framesChecked: number
+}
+
+/** FOUND: oEmbed gave the creator. LIMITED: TikTok answered without the creator or caption. FAILED: TikTok could not be reached. */
+export interface TiktokVideo {
+  state: "FOUND" | "LIMITED" | "FAILED"
+  handle: string | null
+  authorName: string | null
+  thumbnailUrl: string | null
 }
 
 export interface SampleRequest {

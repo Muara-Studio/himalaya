@@ -7,7 +7,7 @@ import {
   IconCopy, IconDatabase, IconDeviceMobile, IconDownload, IconEye, IconFileText, IconFilter, IconFlag, IconHelpCircle, IconInbox,
   IconInfoCircle, IconLayoutDashboard, IconLink, IconListCheck, IconLock, IconMenu2, IconMountain, IconPackage, IconPercentage, IconPhoto,
   IconPlayerPlay, IconRefresh, IconReportAnalytics, IconSearch, IconSettings, IconShoppingBag, IconTarget, IconTrendingUp,
-  IconTruck, IconUpload, IconUser, IconUsers, IconUsersGroup, IconVideo, IconX,
+  IconTruck, IconUpload, IconUser, IconUsers, IconUsersGroup, IconVideo, IconX, IconCircleHalf2, IconFaceId, IconLoader2, IconWifiOff,
 } from "@tabler/icons-react"
 
 export type IconProps = { size?: number; stroke?: number; className?: string; "aria-hidden"?: boolean; "aria-label"?: string }
@@ -69,3 +69,7 @@ export const Users = t(IconUsers)
 export const Community = t(IconUsersGroup)
 export const Video = t(IconVideo)
 export const X = t(IconX)
+export const CircleHalf = t(IconCircleHalf2)
+export const FaceScan = t(IconFaceId)
+export const Loader = t(IconLoader2)
+export const Offline = t(IconWifiOff)
