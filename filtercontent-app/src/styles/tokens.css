@@ -1,0 +1,113 @@
+/* Content Filter tokens.
+   Structure, sizes and neutrals follow the Providea Loyalty dashboard (providea/site/loyalty/css/ui-tokens.css).
+   The accent is Himalaya green (CONTRACT.md, "Look"). Orange is only for small highlights.
+   Light only: the demo has a white base. Edit values here only. */
+@font-face { font-family: 'Inter Variable'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url(/fonts/inter-latin-ext.woff2) format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Inter Variable'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url(/fonts/inter-latin.woff2) format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
+:root {
+  color-scheme: light;
+
+  /* Himalaya brand */
+  --hm-green: #006768;
+  --hm-green-hover: #00524f;
+  --hm-green-deep: #00403f;
+  --hm-mint: #e3f1ef;
+  --hm-orange: #fe7f22;
+  --hm-ink: #0e1f1e;
+  --hm-grey: #556563;
+  --hm-line: #e1e7e6;
+
+  /* ground */
+  --bg-canvas: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f8faf9;
+  --bg-brand: var(--hm-green-deep);
+  --bg-brand-subtle: var(--hm-mint);
+  --bg-active: #f1f4f3;
+  --bg-sidebar: #fbfcfc;
+
+  /* text */
+  --text-primary: var(--hm-ink);
+  --text-secondary: var(--hm-grey);
+  --text-muted: #6b7a78;
+  --text-brand: var(--hm-green);
+  --text-on-brand: #ffffff;
+
+  /* lines */
+  --border-default: var(--hm-line);
+  --border-strong: #c9d3d1;
+
+  /* actions */
+  --action-primary: var(--hm-green);
+  --action-primary-hover: var(--hm-green-hover);
+  --action-on-primary: #ffffff;
+  --focus-ring: #2a9d8f;
+  --highlight: var(--hm-orange);
+
+  /* status (pale pairs for pills). Red only for errors and rejections. */
+  --status-success: #0b6b4f;
+  --status-success-bg: #e2f4ec;
+  --status-warning: #8a5a0b;
+  --status-warning-bg: #fbf0d6;
+  --status-danger: #a8302f;
+  --status-danger-bg: #fbe3e3;
+  --status-info: #1f5799;
+  --status-info-bg: #e1ecfa;
+  --status-proposed: #a04a07;
+  --status-proposed-bg: #fff0e4;
+  --tag-neutral-bg: #eef1f0;
+  --tag-neutral-fg: var(--hm-grey);
+
+  /* dots on bars and legends */
+  --dot-nano: #8fc3bd;
+  --dot-micro: #2a9d8f;
+  --dot-macro: var(--hm-green);
+  --dot-mega: var(--hm-green-deep);
+
+  /* page head band: mint wash on the right, white on the left */
+  --band: radial-gradient(120% 160% at 100% 0%, #cfe8e4 0%, rgb(207 232 228 / 0) 55%), linear-gradient(135deg, #f4faf9 0%, #e3f1ef 100%);
+  --frost-bar: linear-gradient(90deg, rgb(255 255 255 / 0) 0%, rgb(255 255 255 / 0) 55%, #eef7f5 100%);
+
+  /* elevation: floating things only (menus, dialogs, drawers, toasts) */
+  --elevation-overlay: 0 2px 6px rgb(10 25 24 / 0.08), 0 18px 40px -8px rgb(10 25 24 / 0.18);
+  --scrim: rgb(14 31 30 / 0.36);
+
+  /* radius */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-md: var(--radius);
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* type: Inter only, weight carries hierarchy, never mono. Four sizes in use: 28 / 20 / 14 / 12 (+ stat 28). */
+  --font-family-ui: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --fs-h1: 28px; --lh-h1: 36px;
+  --fs-h2: 20px; --lh-h2: 28px;
+  --fs-body: 14px; --lh-body: 20px;
+  --fs-label: 13px; --lh-label: 18px;
+  --fs-small: 12px; --lh-small: 18px;
+  --fs-stat: 28px; --lh-stat: 34px;
+
+  /* layout */
+  --sidebar-w: 248px;
+  --topbar-h: 52px;
+  --page-px: 40px;
+  --page-pt: 24px;
+  --page-max: 1200px;
+
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur: 160ms;
+}
+
+@media (max-width: 767px) {
+  :root { --page-px: 16px; --page-pt: 16px; }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  :root { --page-px: 24px; }
+}

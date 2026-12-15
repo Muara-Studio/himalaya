@@ -1,0 +1,83 @@
+// #/settings: reset the demo, about this demo, which rules are automatic and which are human, and the version.
+import { useState } from "react"
+import { Info, ListCheck, Refresh, Settings } from "@/components/icons"
+import { Button, DetailList, Dialog, Grid, PageHead, Panel, Pill, Table, toast } from "@/components/ui"
+import { PROGRAMME_RULES, resetGuide } from "@/features/guide"
+import { setCreatorId } from "@/app/role"
+import { gql, queryClient } from "@/gql/client"
+import { PREFIX } from "@/store/store"
+import { SEED_VERSION } from "@/store/seed"
+import { version } from "../../package.json"
+
+/** Bytes this demo keeps in localStorage (keys that start with "hcf:"). */
+function storedKb() {
+  try {
+    let bytes = 0
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k?.startsWith(PREFIX)) bytes += (k.length + (localStorage.getItem(k)?.length ?? 0)) * 2
+    }
+    return Math.max(1, Math.round(bytes / 1024))
+  } catch { return 0 }
+}
+
+export function SettingsPage() {
+  const [confirm, setConfirm] = useState(false)
+  const [kb, setKb] = useState(storedKb)
+
+  const reset = async () => {
+    await gql(`mutation { resetDemo }`)
+    resetGuide()
+    setCreatorId(null)
+    await queryClient.resetQueries()
+    setConfirm(false)
+    setKb(storedKb())
+    toast("Demo reset to the sample data")
+  }
+
+  return <>
+    <PageHead title="Settings" subtitle="Reset the demo, and read how it works." />
+    <div className="hcf-stack">
+      <Grid cols={2}>
+        <Panel title="Reset demo" icon={Refresh} tour="settings-reset" className="h-full">
+          <div className="flex flex-col gap-4 h-full">
+            <p className="sec">Every change you made goes back to the sample data: decisions, uploads, videos, samples, tier upgrades and guide progress.</p>
+            <div className="mt-auto"><Button variant="primary" icon={Refresh} onClick={() => setConfirm(true)}>Reset demo</Button></div>
+          </div>
+        </Panel>
+        <Panel title="About this demo" icon={Info} className="h-full">
+          <DetailList items={[
+            ["Runs", "Offline, in your browser. There is no server and no network call."],
+            ["Your data", `Stays in this browser (localStorage, about ${kb} KB). Nothing is sent anywhere.`],
+            ["Data", "Sample data. Names, handles, followers and GMV are made up. Totals match the programme plan."],
+            ["Built by", "Albarsha, for Himalaya. Desha 17 is shown as the agency."],
+          ]} />
+        </Panel>
+      </Grid>
+
+      <Panel title="Automatic or human" icon={ListCheck} pad={false} count={PROGRAMME_RULES.length}
+        hint="Automatic rules run in the browser, without AI. A person makes every decision.">
+        <Table label="Rules and who applies them" rows={PROGRAMME_RULES} rowKey={(r) => r.rule} columns={[
+          { key: "rule", label: "Rule", cell: (r) => <span className="font-medium">{r.rule}</span> },
+          { key: "who", label: "Applied by", cell: (r) => r.automatic ? <Pill tone="brand">Automatic</Pill> : <Pill tone="info">Human</Pill> },
+          { key: "where", label: "Where", hide: "phone", cell: (r) => <span className="whitespace-nowrap">{r.where}</span> },
+          { key: "detail", label: "What it does", hide: "tablet", cell: (r) => <span className="sec">{r.detail}</span> },
+        ]} />
+      </Panel>
+
+      <Panel title="Version" icon={Settings}>
+        <DetailList items={[
+          ["App", `Content Filter demo ${version}`],
+          ["Sample data", `Version ${SEED_VERSION}, today is set to 16 December 2026`],
+          ["Built", "16 December 2026"],
+          ["Made with", "React, TypeScript, GraphQL in the browser, Tabler icons, Inter"],
+        ]} />
+      </Panel>
+    </div>
+
+    <Dialog open={confirm} onClose={() => setConfirm(false)} title="Reset the demo?"
+      footer={<><Button onClick={() => setConfirm(false)}>Cancel</Button><Button variant="primary" onClick={reset}>Reset demo</Button></>}>
+      <p className="sec">Every change you made in this browser goes back to the sample data. Nothing leaves your browser.</p>
+    </Dialog>
+  </>
+}
