@@ -13,6 +13,9 @@ import { GuidePage } from "./pages/guide"
 import { SettingsPage } from "./pages/settings"
 import { CreatorPortal } from "./pages/creator/CreatorPortal"
 import { NotFound } from "./pages/not-found"
+import { ClaimsPage } from "./pages/claims"
+import { AgenciesPage } from "./pages/agencies"
+import { AgencyPage } from "./pages/agency"
 
 /** Search params stay loose strings. Read them in a page with useSearch({ strict: false }). */
 const looseSearch = (search: Record<string, unknown>) =>
@@ -31,6 +34,9 @@ const routeTree = root.addChildren([
   page("/reports", ReportsPage),
   page("/guide", GuidePage),
   page("/settings", SettingsPage),
+  page("/claims", ClaimsPage),
+  page("/agencies", AgenciesPage),
+  createRoute({ getParentRoute: () => root, path: "/agency/$slug", validateSearch: looseSearch, component: AgencySection }),
   page("/creator", () => <CreatorPortal section="home" />),
   createRoute({ getParentRoute: () => root, path: "/creator/$section", validateSearch: looseSearch, component: CreatorSection }),
 ])
@@ -38,6 +44,11 @@ const routeTree = root.addChildren([
 function CreatorSection() {
   const { section = "home" } = useParams({ strict: false }) as { section?: string }
   return <CreatorPortal section={section} />
+}
+
+function AgencySection() {
+  const { slug = "" } = useParams({ strict: false }) as { slug?: string }
+  return <AgencyPage key={slug} slug={slug} />
 }
 
 export const router = createRouter({ routeTree, history: createHashHistory(), scrollRestoration: false, defaultPreload: false })

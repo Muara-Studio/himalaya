@@ -9,12 +9,13 @@ import { gql, queryClient, useGql } from "@/gql/client"
 import { initials } from "@/lib/format"
 import type { Role } from "@/store/types"
 import { navFor, pageTitle, type NavItem } from "./nav"
-import { ROLES, roleInfo, setCreatorId, setRole, useRole } from "./role"
+import { ROLES, roleInfo, setCreatorId, setRole, useAgency, useRole } from "./role"
 
-const COUNTS = /* GraphQL */ `query ShellCounts { stats { waitingCount videosToReview samplesToApprove } }`
+const COUNTS = /* GraphQL */ `query ShellCounts { stats { waitingCount videosToReview samplesToApprove openConflicts } }`
 
 export function Shell() {
   const role = useRole()
+  useAgency() // re-render the sidebar and role label when the agency view changes
   const path = useRouterState({ select: (s) => s.location.pathname })
   const drawer = useRef<HTMLDialogElement>(null)
   const [confirmReset, setConfirmReset] = useState(false)
@@ -82,8 +83,8 @@ export function Shell() {
 }
 
 function Sidebar({ role, path, close }: { role: Role; path: string; close?: () => void }) {
-  const { data } = useGql<{ stats: { waitingCount: number; videosToReview: number; samplesToApprove: number } }>(COUNTS)
-  const counts: Record<string, number | undefined> = role === "TEAM" ? { "/submissions": data?.stats.waitingCount, "/videos": data?.stats.videosToReview, "/samples": data?.stats.samplesToApprove } : {}
+  const { data } = useGql<{ stats: { waitingCount: number; videosToReview: number; samplesToApprove: number; openConflicts: number } }>(COUNTS)
+  const counts: Record<string, number | undefined> = role === "TEAM" ? { "/submissions": data?.stats.waitingCount, "/videos": data?.stats.videosToReview, "/samples": data?.stats.samplesToApprove, "/claims": data?.stats.openConflicts } : {}
   const info = roleInfo(role)
   const current = (item: NavItem) => item.to === "/" ? path === "/" : item.to === "/creator" ? path === "/creator" : path === item.to || path.startsWith(item.to + "/")
 
@@ -111,7 +112,7 @@ function Sidebar({ role, path, close }: { role: Role; path: string; close?: () =
     </nav>
     <div className="hcf-user">
       <span className="hcf-avatar" aria-hidden>{initials(info.label)}</span>
-      <span><strong>{info.label}</strong><small>{role === "TEAM" ? "Himalaya Wellness ID" : role === "DESHA" ? "Agency, Albarsha group" : "Creator portal"}</small></span>
+      <span><strong>{info.label}</strong><small>{role === "TEAM" ? "Himalaya Wellness ID" : role === "DESHA" ? (info.label === "Desha 17" ? "Agency, Albarsha group" : "Sample agency") : "Creator portal"}</small></span>
     </div>
   </>
 }
@@ -124,7 +125,7 @@ function RoleSwitcher({ role, onSelect, inline }: { role: Role; onSelect: (r: Ro
     return () => document.removeEventListener("click", onDoc)
   }, [])
   const menu: ReactNode = <div className="hcf-role-menu" role="group" aria-label="View as">
-    {ROLES.map((r) => <button key={r.id} type="button" aria-pressed={r.id === role} onClick={() => { if (ref.current) ref.current.open = false; if (r.id !== role) onSelect(r.id) }}>
+    {ROLES.map((x) => roleInfo(x.id)).map((r) => <button key={r.id} type="button" aria-pressed={r.id === role} onClick={() => { if (ref.current) ref.current.open = false; if (r.id !== role) onSelect(r.id) }}>
       <span className="hcf-role-dot" aria-hidden>{r.id === role ? <CheckSmall /> : null}</span>
       <span><strong>{r.label}</strong><small>{r.caption}</small></span>
     </button>)}

@@ -40,7 +40,11 @@ export interface ProgrammeRule {
 /** Every rule in the Content Filter, and who applies it. */
 export const PROGRAMME_RULES: ProgrammeRule[] = [
   { rule: "Followers verified", where: "Monthly list", automatic: true, detail: "Demo rule: 1,000 followers or more and a valid handle." },
-  { rule: "Duplicate across agencies", where: "Monthly list", automatic: true, detail: "The same handle already sits with another agency or an earlier list." },
+  { rule: "Duplicate across agencies", where: "Monthly list, Creator claims", automatic: true, detail: "From the claims table: another agency claimed the username earlier. The row names that agency and the date." },
+  { rule: "Creator claim", where: "Creator claims", automatic: true, detail: "The first agency to register a Shopee username and add the creator to its Targeted Campaign owns the commission. A later claim is a Conflict." },
+  { rule: "Resolve a claim conflict", where: "Creator claims", automatic: false, detail: "Himalaya team compares time and evidence: keep the first, transfer, or release. Logged." },
+  { rule: "Claim lock, 14 days", where: "Creator claims", automatic: true, detail: "No video and no sale within 14 days of the claim: Expired, open for any agency. Logged." },
+  { rule: "Albarsha performance fee", where: "Commission, Reports", automatic: true, detail: "Proposed. 10% Mega and Macro, 15% Micro, 18% Nano, of NMV (completed affiliate orders, AMS report). Charged to Himalaya." },
   { rule: "Affiliate Center access", where: "Monthly list, Samples", automatic: true, detail: "Read from the row Desha 17 uploads." },
   { rule: "Approve or reject a name", where: "Monthly list", automatic: false, detail: "Himalaya team. A rejection needs a reason that Desha 17 sees." },
   { rule: "Tier from followers", where: "Monthly list, Commission", automatic: true, detail: "Nano under 10K, Micro 10K to 100K, Macro 100K to 1M, Mega over 1M." },

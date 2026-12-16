@@ -110,7 +110,7 @@ export function SubmissionsPage() {
       </Panel>
 
       <Panel title="Names" icon={ListCheck} pad={false} tour="submissions-checks" count={num(shown.length)}
-        hint="Checks: followers verified, no duplicate across agencies, Affiliate Center access">
+        hint="Checks: followers verified, not claimed earlier by another agency, Affiliate Center access">
         <div className="p-3 border-b border-line overflow-x-auto">
           <Tabs label="Show" value={view} onChange={setView} options={[
             { value: "WAITING", label: "Waiting", count: lists.WAITING.length },
@@ -193,7 +193,7 @@ function UploadPanel({ onClose, onDone }: { onClose: () => void; onDone: (month:
   const example = async () => {
     // One duplicate (a real record from another agency), one with low followers, one without Affiliate Center.
     const other = await gql<{ affiliates: { items: { handle: string; name: string; followers: number }[] } }>(
-      `query { affiliates(filter: { agency: "Other agency", status: ACTIVE }, pageSize: 1) { items { handle name followers } } }`)
+      `query { affiliates(filter: { agency: "Agency B (sample)", status: ACTIVE }, pageSize: 1) { items { handle name followers } } }`)
     const dup = other.affiliates.items[0]
     setText([
       HEADER.join(","),
@@ -254,7 +254,7 @@ function UploadPanel({ onClose, onDone }: { onClose: () => void; onDone: (month:
       {parsed.errors.length > 0 && <Notice tone="warning">{parsed.errors.slice(0, 3).join(" ")}{parsed.errors.length > 3 ? ` And ${parsed.errors.length - 3} more.` : ""} These lines are skipped.</Notice>}
       {submit.error && <Notice tone="danger">{submit.error.message}</Notice>}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="sec text-[13px]">The checks run when you send: followers verified (1,000 or more, valid handle), duplicates across agencies, and Affiliate Center access.</p>
+        <p className="sec text-[13px]">The checks run when you send: followers verified (1,000 or more, valid handle), duplicates across agencies (from the claims table), and Affiliate Center access. Each name is registered as a claim for Desha 17, timed at upload.</p>
         <Button variant="primary" icon={Upload} onClick={send} disabled={!parsed.rows.length || submit.isPending}>Send {parsed.rows.length ? num(parsed.rows.length) + " " : ""}names to Himalaya</Button>
       </div>
     </div>

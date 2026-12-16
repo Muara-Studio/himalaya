@@ -47,4 +47,8 @@ export const STATUS_LABEL: Record<AffiliateStatus, string> = { WAITING: "Waiting
 export const VIDEO_STATUS_LABEL: Record<VideoStatus, string> = { PASSED: "Passed", NEEDS_REVIEW: "Needs review", NOT_USED: "Not used" }
 export const SAMPLE_STATUS_LABEL: Record<SampleStatus, string> = { REQUESTED: "Requested", APPROVED: "Approved", SHIPPED: "Shipped", DELIVERED: "Delivered", REJECTED: "Rejected" }
 
-export const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join("").toUpperCase()
+export const initials = (name: string) => name.trim().replace(/^@/, "").split(/\s+/).slice(0, 2).map((p) => p[0]).join("").toUpperCase()
+
+/** "3 Dec 2026, 14:05" in Jakarta time. */
+export const dateTime = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Jakarta" }) : ""

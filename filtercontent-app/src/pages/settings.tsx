@@ -52,7 +52,7 @@ export function SettingsPage() {
             ["Your data", `Stays in this browser (localStorage, about ${kb} KB). Video files are never uploaded.`],
             ["Face tag", "A small face detector (MediaPipe, BlazeFace) runs in this browser. Its files come from this site, not a third party."],
             ["Data", "Sample data. Names, handles, followers and GMV are made up. Totals match the programme plan."],
-            ["Built by", "Albarsha, for Himalaya. Desha 17 is shown as the agency."],
+            ["Built by", "Albarsha, for Himalaya. Desha 17 is the agency. Agency B and Agency C are neutral samples."],
           ]} />
         </Panel>
       </Grid>

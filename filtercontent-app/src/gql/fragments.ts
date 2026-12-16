@@ -3,7 +3,8 @@ export const AFFILIATE_FIELDS = /* GraphQL */ `
   fragment AffiliateFields on Affiliate {
     id handle name city platform tier followers agency status submittedMonth
     affiliateCenter followersVerified duplicateOf passesChecks samplesSent lastSaleDate
-    commissionRate gmv orders decisionReason decidedBy decidedAt
+    commissionRate gmv nmv orders decisionReason decidedBy decidedAt
+    claimedBy { claimId agency claimedAt }
   }
 `
 
@@ -34,4 +35,13 @@ export const SAMPLE_FIELDS = /* GraphQL */ `
 
 export const ACTIVITY_FIELDS = /* GraphQL */ `
   fragment ActivityFields on Activity { id at actor role action detail targetIds }
+`
+
+export const CLAIM_FIELDS = /* GraphQL */ `
+  fragment ClaimFields on Claim {
+    id handle profileUrl agency agencySlug claimedAt targetedCampaign targetedAt status conflictWith conflictNote suggestion
+    lockMetAt endedAt affiliateId openConflicts
+    evidence { id kind fileName dataUrl addedAt addedBy }
+    resolution { decision note by at }
+  }
 `

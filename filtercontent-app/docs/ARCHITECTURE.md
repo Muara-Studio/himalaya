@@ -15,6 +15,7 @@ Browser check of the build (Playwright from `motoijo-web/tools`, system Chrome):
 cd .. && python3 -m http.server 3048 --bind 127.0.0.1   # serves himalaya-revamp/dist, in the background
 node tools/check.mjs  http://127.0.0.1:3048/filtercontent/ <outDir> [routes...]   # screenshots 1440 + 390, console errors, clipped text, em dashes, sideways scroll
 node tools/check-flows.mjs http://127.0.0.1:3048/filtercontent/ <outDir>           # tour, drawer, CSV, bulk approve, reject, Desha 17 upload, reset
+node tools/check-claims.mjs http://127.0.0.1:3048/filtercontent/ <outDir>          # claim conflict and resolve, evidence upload, QR and agency view, expired, fee totals
 ```
 Add `?tour=off` to a hash URL (`#/videos?tour=off`) to stop the first-visit tour, or set `localStorage["hcf:tour-seen"]`.
 
@@ -33,6 +34,7 @@ src/
   components/icons.tsx  Tabler icons with house defaults
   features/guide/       guide checklist, completeStep(), coach-mark tour
   features/activity.tsx activity log views
+  features/claims.tsx   claim status and lock, evidence thumbs and drawer, claim drawer (compare + resolve), register dialog, PoC banner
   features/affiliate.tsx status pill, row checks, record drawer, reject dialog
   gql/schema.ts         GraphQL SDL (buildSchema)
   gql/resolvers.ts      every query and mutation over the store
@@ -47,6 +49,9 @@ src/
   lib/checks.test.ts    tests (npm test)
   lib/video-file.ts     readVideoFile(): duration, size and 4-frame strip from a real file
   lib/samples.ts        sampleVideos with suggested captions and links, sampleUrl()
+  lib/fees.ts           Albarsha fee rates (ALBARSHA_FEE), albarshaFee(), feeSummary(), sampleNmv(); tests in fees.test.ts
+  lib/claims.ts         claim rules: rivalClaim(), 14-day lock (lockState, shouldExpire), suggestDecision(), decide(); tests in claims.test.ts
+  lib/image.ts          downscaleImage(): evidence screenshot to a small JPEG dataURL
   lib/format.ts         numbers, Rupiah, dates, labels
   lib/csv.ts            downloadCsv(), parseCsv()
   pages/                one file per route (stubs marked STUB at the top)
@@ -68,6 +73,9 @@ Routes and sidebar items already exist for every page in the contract. To build 
 | `#/samples` | `src/pages/samples.tsx` | `SamplesPage` | stub |
 | `#/commission` | `src/pages/commission.tsx` | `CommissionPage` | stub |
 | `#/reports` | `src/pages/reports.tsx` | `ReportsPage` | stub |
+| `#/claims` | `src/pages/claims.tsx` | `ClaimsPage` | built 16 Dec |
+| `#/agencies` | `src/pages/agencies.tsx` | `AgenciesPage` | built 16 Dec (PoC) |
+| `#/agency/$slug` | `src/pages/agency.tsx` | `AgencyPage({ slug })` | built 16 Dec (PoC) |
 | `#/guide` | `src/pages/guide.tsx` | `GuidePage` | working, may be extended |
 | `#/settings` | `src/pages/settings.tsx` | `SettingsPage` | stub |
 | `#/creator`, `#/creator/$section` | `src/pages/creator/CreatorPortal.tsx` | `CreatorPortal({ section })` | stub; sections `home`, `signup`, `links`, `samples`, `upload`, `tier` |
@@ -91,6 +99,7 @@ Read search params with `useSearch({ strict: false }) as Record<string, string |
 
 ## GraphQL
 - Schema: `src/gql/schema.ts`. Queries: `stats`, `affiliates(filter, search, page, pageSize)`, `affiliate(id)`, `affiliateByHandle(handle)`, `submission(month)`, `months`, `videos(status, platform, affiliateId)`, `video(id)`, `sampleRequests(status, affiliateId)`, `products`, `activity(limit, targetId)`. Mutations: `submitList`, `decideAffiliates`, `checkVideo`, `reviewVideo`, `requestSample`, `updateSample`, `signUpCreator`, `resetDemo`.
+- Claims (16 Dec): queries `claims(status, agency, handle)`, `claim(id)`, `agencies`, `agency(slug)`; mutations `claimCreator(handle, agency, targetedCampaign, profileUrl, evidence)`, `resolveClaim(id, decision: KEEP_FIRST | TRANSFER | RELEASE, note)`, `addClaimEvidence(id, kind, fileName, dataUrl)`, `markTargetedCampaign(id)`. `sweepClaims()` runs before claim reads: it records the first video or sale inside the lock and expires Claimed claims after 14 days without one (logged). `Affiliate.claimedBy` and the duplicate check come from `rivalClaim()` over the claims table; `Affiliate.nmv` is NMV. `submitList` registers a claim per row.
 - `gql<T>(query, variables)` runs an operation and returns plain JSON. It throws `GqlError` with the first message.
 - `useGql<T>(query, variables, options)` is a TanStack Query `useQuery`. `useGqlMutation<T, V>(mutation)` is a `useMutation`; on success it invalidates every query, so all screens update.
 - The context (who did it) comes from the role: "Himalaya team", "Desha 17", or `@handle` for a creator (`getCreatorId()` in `app/role.ts`). Every mutation writes an activity entry.
@@ -100,7 +109,7 @@ Read search params with `useSearch({ strict: false }) as Record<string, string |
 ## Store
 - One object in `localStorage["hcf:db"]`. Bump `SEED_VERSION` in `store/seed.ts` when the seed shape changes; old data is replaced on the next load.
 - Only resolvers write, through `mutate(draft => ...)`. Do not write to the store from components.
-- Other keys: `hcf:role`, `hcf:creator`, `hcf:guide`, `hcf:tour-seen`. Use `storage.get/set/remove` from `store/store.ts` for any new key (it adds the prefix).
+- Other keys: `hcf:agency` (the agency the agency view acts as, `app/role.ts` getAgency/setAgency/useAgency; the DESHA role shows that agency's name), `hcf:role`, `hcf:creator`, `hcf:guide`, `hcf:tour-seen`. Use `storage.get/set/remove` from `store/store.ts` for any new key (it adds the prefix).
 - "Reset demo" (top bar) calls `resetDemo`, clears guide progress and the creator id, and refetches all queries.
 - Seed: 60 active (Sep to Nov), 6 rejected (Nov), 40 approved + 206 waiting (Dec, 165 pass all checks, 41 fail one), 12 videos (3 need review), 16 sample requests. Current month `2026-12`, today `2026-12-16`.
 
@@ -127,7 +136,8 @@ Read search params with `useSearch({ strict: false }) as Record<string, string |
 - Step ids to tick:
   - Team: `team.review-list` (done: Monthly list), `team.decide` (done), `team.check-video` (videos page), `team.approve-sample` (samples page, updateSample to APPROVED), `team.read-report` (reports page on mount).
   - Creator: `creator.signup`, `creator.copy-link`, `creator.request-samples`, `creator.upload-video`, `creator.see-tier`.
-  - Desha 17: `desha.upload-list` (done), `desha.track-status` (done).
+  - Desha 17: `desha.upload-list` (done), `desha.track-status` (done), `desha.open-dashboard` (opening `#/agency/:slug`), `desha.check-claims` (opening `#/claims` as an agency).
+  - Team (16 Dec): `team.resolve-claim` (resolveClaim).
 - Tour: `TOURS[role]` lists stops `{ to, search?, target, title, body }`. `CoachMarks` (mounted in the shell) navigates to `to`, finds `[data-tour="<target>"]`, and spotlights it. A missing target shows the card in the middle, so put these attributes on your page: `videos-check`, `samples-pipeline`, `guide-list` (done), `creator-signup`, `creator-links`, `creator-samples`, `creator-upload`, `creator-tier`. Built: `overview-progress`, `overview-todo`, `database-filters`, `submissions-checks`, `submissions-bulk`, `submissions-upload`, `submissions-status`. `Panel`, `PageHead`, `Stats` and `Tabs` take a `tour` prop.
 - `startTour(role)` starts it (top bar "Guide" button). `useFirstVisitTour(role)` in the shell starts it once per role.
 

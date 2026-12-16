@@ -136,12 +136,25 @@ Earlier rules (15 Dec), with the changes above applied:
 - **Weights (maximum points):** length 20, link 20, vertical 10, resolution 10, hashtags 12, mention 8, restricted words 12, ad label 8 (total 100). The reviewer checklist and the face tag are not scored.
 - **Score:** earned points out of 100, with the pass mark 65% and both required checks (length, link) not failed. Status is PASSED, NEEDS_REVIEW or NOT_USED. There is no "revision" action.
 
+## Agency rules (Thomas, 16 Dec 2026)
+Replace the Google Sheet the brand, Desha 17 and other agencies share. Decisions and open questions: `keputusan.md`.
+- **Albarsha performance fee (Full Commission model), Proposed:** % of NMV (completed affiliate orders, from the AMS report), charged to Himalaya, on top of the creator commission that Shopee or TikTok pays. Mega and Macro 10%, Micro 15%, Nano 18% (`src/lib/fees.ts`). `#/commission` shows the table; `#/reports` shows NMV next to GMV, "Albarsha fee (est.)" per creator, the total and a by-tier breakdown, also in the CSV. Sample NMV is about 90% of GMV.
+- **Creator claims `#/claims`:** Shopee username, profile link, agency, claim date and time, Targeted Campaign (Added / Not yet), evidence (outreach chat screenshot or sample approval), status Claimed, Conflict, Released, Expired.
+  - The first agency to register a username and add the creator to its Targeted Campaign owns the commission. A later claim by another agency is "Conflict: claimed by <agency> on <date>". The Himalaya team compares both side by side and keeps the first, transfers, or releases. Every action is logged.
+  - 14-day lock: no video and no sale within 14 days of the claim means Expired (logged); another agency can claim then. The page shows "Lock ends in N days".
+  - Evidence images are downscaled in the browser to small JPEG dataURLs; thumbnail in the table, full image in a drawer.
+  - Agencies: Desha 17, "Agency B (sample)", "Agency C (sample)". Each runs its own Targeted Campaign in Shopee AMS ("Desha 17 · Targeted Campaign").
+  - The monthly list duplicate check reads the claims table. A Desha 17 upload registers a claim per name, timed at upload.
+- **Agency access `#/agencies` (proof of concept):** one card per agency with an offline QR code to `https://muara-studio.github.io/himalaya/filtercontent/#/agency/<slug>`, Open dashboard, Copy link, Download QR (PNG). `#/agency/<slug>` is the scoped dashboard (creators, claims, conflicts, list approval status, fee from its creators) and switches the role view to that agency. Banner: "Planned feature. This is a proof of concept: in the live system each agency signs in to its own dashboard at himalaya.albarsha.group. Here the link opens a demo view with sample data."
+- GraphQL: `Agency`, `Claim`, `Evidence`; queries `claims`, `claim`, `agencies`, `agency(slug)`; mutations `claimCreator`, `resolveClaim(id, decision, note)`, `addClaimEvidence`, `markTargetedCampaign`.
+
 ## Step-by-step guide
 - A first-visit guided tour, with coach marks spotlighting the real UI, for both roles. Use a role switcher in the top bar: "Himalaya team" / "Creator view" / "Desha 17".
 - A "Guide" page lists the steps as checklists. Each step deep-links into the screen and ticks itself when the action is done in the demo (stored state).
   - Himalaya team: 1. Review Desha 17's monthly list, 2. Approve or reject, 3. Check a video, 4. Approve a sample, 5. Read the weekly report.
   - Creator: 1. Sign up and connect Shopee, 2. Copy your link, 3. Request 3 SKUs, 4. Upload a video and see the score, 5. See your tier.
-  - Desha 17: 1. Upload the monthly list (CSV or paste), 2. Track approval status.
+  - Desha 17: 1. Upload the monthly list (CSV or paste), 2. Track approval status, 3. Open your agency dashboard from the QR, 4. Check your claims.
+  - Himalaya team (16 Dec): also "Resolve a claim conflict".
 
 ## Pages
 Hash routes:
@@ -152,6 +165,8 @@ Hash routes:
 - `#/samples`: requests with route and status pipeline, approve, mark shipped and delivered.
 - `#/commission`: tier table, upgrade candidates, rates (Proposed).
 - `#/reports`: weekly report (GMV per creator from seed sample data, approved videos, tier mix), export.
+- `#/claims`: creator claims, conflicts, 14-day lock, evidence (16 Dec).
+- `#/agencies`, `#/agency/:slug`: agency access with QR codes, and the scoped agency dashboard (16 Dec, proof of concept).
 - `#/guide`
 - `#/creator/*`: creator portal in a phone frame on desktop, full screen on a phone. Sign up, links, samples, upload video, score, tier.
 - Settings: reset demo, about this demo.

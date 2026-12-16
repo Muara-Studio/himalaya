@@ -15,6 +15,76 @@ export const typeDefs = /* GraphQL */ `
   enum CheckState { PASS PARTIAL FAIL }
   "FOUND: oEmbed gave the creator. LIMITED: TikTok answered without the creator or caption. FAILED: TikTok could not be reached."
   enum TiktokState { FOUND LIMITED FAILED }
+  "Claimed: owns the creator. Conflict: another agency claimed earlier. Released: let go by a decision. Expired: no video and no sale in the 14-day lock."
+  enum ClaimStatus { CLAIMED CONFLICT RELEASED EXPIRED }
+  "KEEP_FIRST: the earlier claim stays. TRANSFER: the later claim owns the creator. RELEASE: both claims are released."
+  enum ClaimDecision { KEEP_FIRST TRANSFER RELEASE }
+  "CHAT: outreach chat screenshot. SAMPLE_APPROVAL: sample approval screenshot."
+  enum EvidenceKind { CHAT SAMPLE_APPROVAL }
+
+  type Evidence {
+    id: ID!
+    kind: EvidenceKind!
+    fileName: String!
+    "Small downscaled image as a dataURL, kept in this browser."
+    dataUrl: String!
+    addedAt: String!
+    addedBy: String!
+  }
+
+  type ClaimResolution { decision: ClaimDecision! note: String! by: String! at: String! }
+
+  "One agency's claim on a Shopee username. Replaces the shared Google Sheet (16 Dec 2026)."
+  type Claim {
+    id: ID!
+    "Shopee username, lower case, no @."
+    handle: String!
+    profileUrl: String!
+    agency: String!
+    agencySlug: String!
+    claimedAt: String!
+    targetedCampaign: Boolean!
+    targetedAt: String
+    evidence: [Evidence!]!
+    status: ClaimStatus!
+    "The earlier claim this one collides with."
+    conflictWith: ID
+    first: Claim
+    "Conflict: claimed by <agency> on <date>. Only while the conflict is open."
+    conflictNote: String
+    "What the rule says for an open conflict: the first claim in a Targeted Campaign owns the creator."
+    suggestion: ClaimDecision
+    resolution: ClaimResolution
+    "First video or sale inside the 14-day lock."
+    lockMetAt: String
+    endedAt: String
+    affiliateId: ID
+    affiliate: Affiliate
+    "Every other claim on the same username, oldest first."
+    rivals: [Claim!]!
+    "Open conflicts where this is the earlier claim."
+    openConflicts: Int!
+  }
+
+  type Agency {
+    id: ID!
+    slug: String!
+    name: String!
+    "True for the neutral sample agencies."
+    sample: Boolean!
+    "Each agency runs its own Targeted Campaign in Shopee AMS."
+    campaign: String!
+    "Public dashboard link for the QR code (proof of concept)."
+    dashboardUrl: String!
+    claims: [Claim!]!
+    affiliates: [Affiliate!]!
+    "Creators the agency owns now (status Claimed)."
+    owned: Int!
+    "Open conflicts on either side."
+    conflicts: Int!
+  }
+
+  type ClaimedBy { claimId: ID! agency: String! claimedAt: String! }
 
   type Activity {
     id: ID!
@@ -42,6 +112,8 @@ export const typeDefs = /* GraphQL */ `
     "Id of the record this one duplicates (another agency or an earlier list)."
     duplicateOf: ID
     duplicate: Affiliate
+    "The earlier claim by another agency, from the claims table. Null when none."
+    claimedBy: ClaimedBy
     "True when followers are verified, there is no duplicate, and Affiliate Center access is on."
     passesChecks: Boolean!
     samplesSent: Int!
@@ -50,6 +122,8 @@ export const typeDefs = /* GraphQL */ `
     commissionRate: Float!
     "Rupiah, last 30 days. Sample data."
     gmv: Float!
+    "Rupiah, last 30 days: completed orders after cancellations and returns (AMS report). Sample data, about 90% of GMV."
+    nmv: Float!
     orders: Int!
     decisionReason: String
     decidedBy: String
@@ -195,6 +269,8 @@ export const typeDefs = /* GraphQL */ `
     videosToReview: Int!
     samplesToApprove: Int!
     sampleRecords: Int!
+    "Open claim conflicts."
+    openConflicts: Int!
   }
 
   type Product {
@@ -223,7 +299,13 @@ export const typeDefs = /* GraphQL */ `
     sampleRequests(status: SampleStatus, affiliateId: ID): [SampleRequest!]!
     products: [Product!]!
     activity(limit: Int = 20, targetId: ID): [Activity!]!
+    claims(status: ClaimStatus, agency: String, handle: String): [Claim!]!
+    claim(id: ID!): Claim
+    agencies: [Agency!]!
+    agency(slug: String!): Agency
   }
+
+  input EvidenceInput { kind: EvidenceKind! fileName: String! dataUrl: String! }
 
   input AffiliateRowInput {
     handle: String!
@@ -286,6 +368,12 @@ export const typeDefs = /* GraphQL */ `
     upgradeTier(affiliateId: ID!, tier: Tier!, reason: String): Affiliate!
     "Creator sign-up in the portal. Creates a WAITING record for the current month. affiliateCenter: added 16 Dec by the videos/creator agent (sign-up form field). Optional; left out, Shopee sign-ups count as on."
     signUpCreator(handle: String!, name: String!, platform: Platform!, followers: Int!, affiliateCenter: Boolean): Affiliate!
+    "Registers a claim. An agency claims for itself; the Himalaya team names the agency. A later claim on a claimed username is a Conflict."
+    claimCreator(handle: String!, agency: String, targetedCampaign: Boolean, profileUrl: String, evidence: EvidenceInput): Claim!
+    markTargetedCampaign(id: ID!): Claim!
+    addClaimEvidence(id: ID!, kind: EvidenceKind!, fileName: String!, dataUrl: String!): Claim!
+    "Himalaya team only. Returns the earlier and the later claim."
+    resolveClaim(id: ID!, decision: ClaimDecision!, note: String): [Claim!]!
     resetDemo: Boolean!
   }
 `

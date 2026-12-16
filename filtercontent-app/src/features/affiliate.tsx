@@ -14,10 +14,14 @@ import { RecordActivity } from "./activity"
 const STATUS_TONE: Record<AffiliateStatus, Tone> = { WAITING: "warning", APPROVED: "brand", ACTIVE: "success", REJECTED: "danger" }
 export const StatusPill = ({ status }: { status: AffiliateStatus }) => <Pill tone={STATUS_TONE[status]}>{STATUS_LABEL[status]}</Pill>
 
-export function RowChecks({ a }: { a: Pick<Affiliate, "followersVerified" | "duplicateOf" | "affiliateCenter"> }) {
+type CheckFields = Pick<Affiliate, "followersVerified" | "duplicateOf" | "affiliateCenter"> & { claimedBy?: Affiliate["claimedBy"] }
+/** "Claimed by Agency B (sample) on 3 Dec 2026" from the claims table, or the plain duplicate text. */
+export const duplicateText = (a: CheckFields) => a.claimedBy ? `Claimed by ${a.claimedBy.agency} on ${date(a.claimedBy.claimedAt)}` : "Duplicate across agencies"
+
+export function RowChecks({ a }: { a: CheckFields }) {
   const items = [
     { ok: a.followersVerified, yes: "Followers verified", no: "Followers not verified" },
-    { ok: !a.duplicateOf, yes: "No duplicate", no: "Duplicate across agencies" },
+    { ok: !a.duplicateOf, yes: "No earlier claim by another agency", no: duplicateText(a) },
     { ok: a.affiliateCenter, yes: "Affiliate Center access", no: "No Affiliate Center access" },
   ]
   return <span className="hcf-check-icons" role="list" aria-label="Automatic checks">
@@ -27,8 +31,8 @@ export function RowChecks({ a }: { a: Pick<Affiliate, "followersVerified" | "dup
   </span>
 }
 
-export const checkProblems = (a: Pick<Affiliate, "followersVerified" | "duplicateOf" | "affiliateCenter">) =>
-  [!a.followersVerified && "Followers not verified", a.duplicateOf && "Duplicate across agencies", !a.affiliateCenter && "No Affiliate Center access"].filter(Boolean) as string[]
+export const checkProblems = (a: CheckFields) =>
+  [!a.followersVerified && "Followers not verified", a.duplicateOf && duplicateText(a), !a.affiliateCenter && "No Affiliate Center access"].filter(Boolean) as string[]
 
 const QUERY = /* GraphQL */ `
   query AffiliateDetail($id: ID!) {
@@ -91,7 +95,7 @@ export function AffiliateDrawer({ id, onClose, onReject }: { id: string | null; 
         <h3 className="hcf-section-title">Automatic checks</h3>
         <ul className="hcf-checks">
           <CheckRow ok={a.followersVerified} yes="Followers verified against the platform data" no="Followers could not be verified" />
-          <CheckRow ok={!a.duplicateOf} yes="No duplicate in any agency's list" no={a.duplicate ? <>Same creator as <b>@{a.duplicate.handle}</b>, listed by {a.duplicate.agency}</> : "Duplicate across agencies"} />
+          <CheckRow ok={!a.duplicateOf} yes="No earlier claim by another agency" no={a.claimedBy ? <>{duplicateText(a)}. <Link to="/claims" search={{ open: a.claimedBy.claimId, agency: "all" } as never} className="text-brand">See the claim</Link></> : a.duplicate ? <>Same creator as <b>@{a.duplicate.handle}</b>, listed by {a.duplicate.agency}</> : "Duplicate across agencies"} />
           <CheckRow ok={a.affiliateCenter} yes="Has Shopee Affiliate Center access" no="No Affiliate Center access, so no Seller Center samples" />
         </ul>
       </section>

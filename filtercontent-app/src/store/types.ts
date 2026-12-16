@@ -26,6 +26,8 @@ export interface Affiliate {
   lastSaleDate: string | null // ISO date
   commissionRate: number // percent, e.g. 7
   gmv: number // Rupiah, last 30 days
+  /** Rupiah, last 30 days: completed orders only, after cancellations and returns (AMS report). Sample: about 90% of GMV. */
+  nmv: number
   orders: number // last 30 days
   decisionReason: string | null
   decidedBy: string | null
@@ -146,6 +148,52 @@ export interface Counters {
   hiddenSubmission: Record<string, { total: number; approved: number; rejected: number; waiting: number }>
 }
 
+export type ClaimStatus = "CLAIMED" | "CONFLICT" | "RELEASED" | "EXPIRED"
+export type ClaimDecision = "KEEP_FIRST" | "TRANSFER" | "RELEASE"
+export type EvidenceKind = "CHAT" | "SAMPLE_APPROVAL"
+
+/** An agency that registers creators. Desha 17 is real; the others are neutral samples. */
+export interface Agency {
+  id: string
+  slug: string // "desha-17"
+  name: string // "Desha 17"
+  sample: boolean
+  /** Each agency runs its own Targeted Campaign in Shopee AMS. */
+  campaign: string
+}
+
+/** Outreach chat screenshot or sample approval, kept in the browser as a small downscaled dataURL. */
+export interface Evidence {
+  id: string
+  kind: EvidenceKind
+  fileName: string
+  dataUrl: string
+  addedAt: string
+  addedBy: string
+}
+
+/** One agency's claim on a Shopee username (16 Dec 2026, replaces the shared Google Sheet). */
+export interface Claim {
+  id: string
+  handle: string // Shopee username, lower case, no @
+  profileUrl: string
+  agency: string // agency name
+  claimedAt: string // ISO
+  targetedCampaign: boolean
+  targetedAt: string | null
+  evidence: Evidence[]
+  status: ClaimStatus
+  /** For a Conflict: the earlier claim it collides with. Kept after the decision. */
+  conflictWith: string | null
+  resolution: { decision: ClaimDecision; note: string; by: string; at: string } | null
+  /** First video or sale inside the 14-day lock. Null while the lock runs. */
+  lockMetAt: string | null
+  /** When the claim was released or expired. */
+  endedAt: string | null
+  /** The agency's affiliate record for this creator, if any. */
+  affiliateId: string | null
+}
+
 export interface Db {
   version: number
   affiliates: Affiliate[]
@@ -153,6 +201,8 @@ export interface Db {
   videos: Video[]
   samples: SampleRequest[]
   activity: Activity[]
+  agencies: Agency[]
+  claims: Claim[]
   counters: Counters
   seq: number
 }

@@ -1,6 +1,6 @@
 // #/ Overview: KPIs, progress 6,912 / 15,000, this month's list, to-dos, activity.
 import { Link } from "@tanstack/react-router"
-import { ArrowRight, Clock, ListCheck, Package, Target, Upload, Users, Video } from "@/components/icons"
+import { ArrowRight, Clock, ListCheck, Package, Target, Upload, UserCheck, Users, Video } from "@/components/icons"
 import { ErrorState, Grid, Loading, PageHead, Panel, Progress, StackedBar, Stat, Stats, buttonClass } from "@/components/ui"
 import { ActivityList } from "@/features/activity"
 import { useGql } from "@/gql/client"
@@ -11,7 +11,7 @@ import { monthLabel, num, pct, TIER_COLOR, TIER_LABEL } from "@/lib/format"
 
 const QUERY = /* GraphQL */ `
   query Overview($month: String!) {
-    stats { activeCount target waitingCount currentMonth videosToReview samplesToApprove sampleRecords byTier { key count } }
+    stats { activeCount target waitingCount currentMonth videosToReview samplesToApprove sampleRecords openConflicts byTier { key count } }
     submission(month: $month) { month total approved rejected waiting waitingPassing }
     activity(limit: 8) { ...ActivityFields }
   }
@@ -29,9 +29,11 @@ export function OverviewPage() {
   const todos = desha ? [
     { to: "/submissions", icon: Upload, label: "Upload the January 2027 list", note: "CSV or paste. Checks run on every row." },
     { to: "/submissions", icon: ListCheck, label: `${num(list.waiting)} names wait for Himalaya`, note: `${monthLabel(list.month)} list` },
+    { to: "/claims", icon: UserCheck, label: "Check your creator claims", note: "Who you own, the 14-day lock, conflicts" },
   ] : [
     { to: "/submissions", icon: ListCheck, label: `Review ${num(list.waiting)} waiting names`, note: `${num(list.waitingPassing)} in the sample records pass every check` },
     { to: "/videos", icon: Video, label: `Check ${num(stats.videosToReview)} ${stats.videosToReview === 1 ? "video" : "videos"}`, note: "Score under the 65% pass mark" },
+    { to: "/claims", icon: UserCheck, label: `Resolve ${num(stats.openConflicts)} claim ${stats.openConflicts === 1 ? "conflict" : "conflicts"}`, note: "Two agencies claimed the same creator" },
     { to: "/samples", icon: Package, label: `Approve ${num(stats.samplesToApprove)} sample ${stats.samplesToApprove === 1 ? "request" : "requests"}`, note: "3 SKUs per creator on average" },
   ]
 

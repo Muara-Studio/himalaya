@@ -21,6 +21,7 @@ export const GUIDE_STEPS: GuideStep[] = [
   { id: "team.decide", role: "TEAM", title: "Approve or reject", text: "Approve the names that pass every check. Reject the rest with a reason Desha 17 can read.", to: "/submissions", doneWhen: "decideAffiliates" },
   { id: "team.check-video", role: "TEAM", title: "Check a video", text: "Paste the TikTok or Shopee link, check the creator and caption, add the video or a sample, and press Check content.", to: "/videos", doneWhen: "checkVideo or reviewVideo on #/videos" },
   { id: "team.approve-sample", role: "TEAM", title: "Approve a sample", text: "Approve a sample request and follow it to delivered.", to: "/samples", doneWhen: "updateSample to APPROVED" },
+  { id: "team.resolve-claim", role: "TEAM", title: "Resolve a claim conflict", text: "Open a conflict, compare both claims by time and evidence, then keep the first, transfer, or release.", to: "/claims", search: { status: "conflict" }, doneWhen: "resolveClaim" },
   { id: "team.read-report", role: "TEAM", title: "Read the weekly report", text: "See GMV per creator, approved videos and the tier mix.", to: "/reports", doneWhen: "Opening #/reports" },
   // Creator
   { id: "creator.signup", role: "CREATOR", title: "Sign up and connect Shopee", text: "Create your creator account and connect your Shopee affiliate account.", to: "/creator/signup", doneWhen: "signUpCreator" },
@@ -31,6 +32,8 @@ export const GUIDE_STEPS: GuideStep[] = [
   // Desha 17
   { id: "desha.upload-list", role: "DESHA", title: "Upload the monthly list", text: "Upload a CSV or paste rows. The checks run on every row.", to: "/submissions", doneWhen: "submitList" },
   { id: "desha.track-status", role: "DESHA", title: "Track approval status", text: "See which names Himalaya approved or rejected, and why.", to: "/submissions", doneWhen: "Opening the status view of #/submissions as Desha 17" },
+  { id: "desha.open-dashboard", role: "DESHA", title: "Open your agency dashboard from the QR", text: "Scan or open your agency's QR link. It opens your own dashboard with your creators, claims and fee.", to: "/agencies", doneWhen: "Opening #/agency/:slug" },
+  { id: "desha.check-claims", role: "DESHA", title: "Check your claims", text: "See which creators you own, the 14-day lock, and any conflict with another agency.", to: "/claims", search: { agency: "mine" }, doneWhen: "Opening #/claims as an agency" },
 ]
 
 export interface TourStop {
@@ -51,13 +54,16 @@ export const TOURS: Record<Role, TourStop[]> = {
     { id: "t4", to: "/submissions", target: "submissions-checks", title: "Checks on every row", body: "Followers verified, duplicates across agencies, and Affiliate Center access run when the list is uploaded." },
     { id: "t5", to: "/submissions", target: "submissions-bulk", title: "Decide in bulk", body: "Approve every name that passes all checks in one step. Reject with a reason that Desha 17 sees." },
     { id: "t6", to: "/videos", target: "videos-check", title: "Check a video", body: "Pick Shopee, TikTok or both. Paste the TikTok Shop link, then the Shopee Shop link. The creator username and caption follow, then the video file and the commercial content label. Press Check content." },
+    { id: "t6b", to: "/claims", target: "claims-table", title: "Creator claims", body: "The first agency to register a username and add the creator to its Targeted Campaign owns the commission. Open a conflict to keep the first, transfer, or release." },
     { id: "t7", to: "/samples", target: "samples-pipeline", title: "Samples", body: "Nano creators go through Seller Center. Larger tiers are shipped by hand." },
     { id: "t8", to: "/guide", target: "guide-list", title: "Your step-by-step guide", body: "Every step ticks itself when you do it in the demo. Reset the demo at any time from the top bar." },
   ],
   DESHA: [
     { id: "d1", to: "/submissions", target: "submissions-upload", title: "Upload the monthly list", body: "Upload a CSV or paste rows. The checks run on every row straight away." },
     { id: "d2", to: "/submissions", target: "submissions-status", title: "Track approval status", body: "See what Himalaya approved and rejected, with the reason for each rejection." },
-    { id: "d3", to: "/guide", target: "guide-list", title: "Your steps", body: "Two steps for the agency. They tick themselves when done." },
+    { id: "d3", to: "/agencies", target: "agencies-cards", title: "Your agency dashboard", body: "Each agency has a QR code and a link to its own dashboard. A proof of concept with sample data." },
+    { id: "d4", to: "/claims", search: { agency: "mine" }, target: "claims-table", title: "Your claims", body: "Who you own, the 14-day lock, and conflicts with other agencies." },
+    { id: "d5", to: "/guide", target: "guide-list", title: "Your steps", body: "Four steps for the agency. They tick themselves when done." },
   ],
   CREATOR: [
     { id: "c1", to: "/creator/signup", target: "creator-signup", title: "Sign up", body: "Create your account and connect Shopee." },

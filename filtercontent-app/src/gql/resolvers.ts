@@ -5,8 +5,9 @@ import { isFail, runChecks } from "@/lib/checks"
 import type { TiktokLookup } from "@/lib/tiktok"
 import { monthLabel } from "@/lib/format"
 import { CURRENT_MONTH, COMMISSION, AGENCY, tierFor } from "@/store/seed"
+import { decide, firstActivityInLock, isActive, LOCK_DAYS, lockEnds, normHandle, profileUrl, rivalClaim, shouldExpire, suggestDecision } from "@/lib/claims"
 import { getDb, logActivity, mutate, nextId, resetDb } from "@/store/store"
-import type { Affiliate, AffiliateStatus, Db, FaceTag, Platform, Role, SampleRequest, SampleStatus, Tier, TiktokVideo, Video, VideoStatus } from "@/store/types"
+import type { Affiliate, AffiliateStatus, Claim, ClaimDecision, ClaimStatus, Db, EvidenceKind, FaceTag, Platform, Role, SampleRequest, SampleStatus, Tier, TiktokVideo, Video, VideoStatus } from "@/store/types"
 
 export interface GqlContext {
   role: Role
@@ -17,15 +18,89 @@ export interface GqlContext {
 const TIERS: Tier[] = ["NANO", "MICRO", "MACRO", "MEGA"]
 const fmt = (n: number) => n.toLocaleString("en-US")
 
-export const passesChecks = (a: Affiliate) => a.followersVerified && !a.duplicateOf && a.affiliateCenter
+/** The claims table decides "duplicate across agencies": another agency claimed this handle earlier (16 Dec 2026). */
+export const rivalFor = (db: Db, a: Affiliate) => rivalClaim(db.claims ?? [], a.handle, a.agency)
+export const passesChecks = (a: Affiliate, db: Db = getDb()) => a.followersVerified && !a.duplicateOf && !rivalFor(db, a) && a.affiliateCenter
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" })
+const conflictNote = (first: Claim) => `Conflict: claimed by ${first.agency} on ${shortDate(first.claimedAt)}`
+
+/** Expires Claimed claims whose 14-day lock ended with no video and no sale, and logs each one. Runs before claim reads. */
+export function sweepClaims() {
+  const db = getDb()
+  const now = Date.now()
+  const dates = (c: Claim) => {
+    const recs = db.affiliates.filter((a) => a.handle === c.handle)
+    return [...recs.map((a) => a.lastSaleDate), ...db.videos.filter((v) => recs.some((a) => a.id === v.affiliateId)).map((v) => v.createdAt)]
+  }
+  const met = db.claims.filter((c) => isActive(c) && !c.lockMetAt).map((c) => [c, firstActivityInLock(c, dates(c))] as const).filter(([, d]) => d)
+  const expire = db.claims.filter((c) => !met.some(([m]) => m === c) && shouldExpire(c, now))
+  if (!met.length && !expire.length) return
+  mutate((draft) => {
+    met.forEach(([c, d]) => { c.lockMetAt = d })
+    expire.forEach((c) => {
+      c.status = "EXPIRED"
+      c.endedAt = lockEnds(c)
+      logActivity(draft, { actor: "Himalaya Hub", role: "TEAM", action: `Claim on @${c.handle} expired`, detail: `${c.agency}: no video and no sale within ${LOCK_DAYS} days. Open for any agency.`, targetIds: [c.id, ...(c.affiliateId ? [c.affiliateId] : [])] })
+    })
+  })
+}
+
+function claimView(c: Claim) {
+  const db = getDb()
+  const first = c.conflictWith ? db.claims.find((x) => x.id === c.conflictWith) ?? null : null
+  return {
+    ...c,
+    conflictNote: c.status === "CONFLICT" && first ? conflictNote(first) : null,
+    agencySlug: db.agencies.find((a) => a.name === c.agency)?.slug ?? "",
+    first: () => (first ? claimView(first) : null),
+    suggestion: () => (c.status === "CONFLICT" && first ? suggestDecision(first, c) : null),
+    rivals: () => db.claims.filter((x) => x.id !== c.id && x.handle === c.handle).sort((a, b) => a.claimedAt.localeCompare(b.claimedAt)).map(claimView),
+    openConflicts: () => db.claims.filter((x) => x.status === "CONFLICT" && x.conflictWith === c.id).length,
+    affiliate: () => { const a = db.affiliates.find((x) => x.id === c.affiliateId); return a ? affiliateView(a) : null },
+  }
+}
+
+const PUBLIC_BASE = "https://muara-studio.github.io/himalaya/filtercontent/"
+function agencyView(name: string) {
+  const db = getDb()
+  const ag = db.agencies.find((a) => a.name === name)!
+  return {
+    ...ag,
+    dashboardUrl: `${PUBLIC_BASE}#/agency/${ag.slug}`,
+    claims: () => db.claims.filter((c) => c.agency === name).sort((a, b) => b.claimedAt.localeCompare(a.claimedAt)).map(claimView),
+    affiliates: () => db.affiliates.filter((a) => a.agency === name).map(affiliateView),
+    owned: () => db.claims.filter((c) => c.agency === name && c.status === "CLAIMED").length,
+    conflicts: () => db.claims.filter((c) => c.status === "CONFLICT" && (c.agency === name || db.claims.find((f) => f.id === c.conflictWith)?.agency === name)).length,
+  }
+}
+
+/** Creates one claim for an agency. Skips when the agency already holds an active claim. Conflict when another agency is earlier. */
+function addClaim(db: Db, input: { handle: string; agency: string; at: string; targetedCampaign: boolean; affiliateId?: string | null; profileUrl?: string | null }) {
+  const handle = normHandle(input.handle)
+  const own = db.claims.find((c) => c.handle === handle && c.agency === input.agency && isActive(c))
+  if (own) return { claim: own, created: false }
+  const first = rivalClaim(db.claims, handle, input.agency)
+  const claim: Claim = {
+    id: nextId(db, "clm"), handle, profileUrl: input.profileUrl?.trim() || profileUrl(handle), agency: input.agency, claimedAt: input.at,
+    targetedCampaign: input.targetedCampaign, targetedAt: input.targetedCampaign ? input.at : null, evidence: [],
+    status: first ? "CONFLICT" : "CLAIMED", conflictWith: first?.id ?? null, resolution: null, lockMetAt: null, endedAt: null,
+    affiliateId: input.affiliateId ?? null,
+  }
+  db.claims.unshift(claim)
+  return { claim, created: true, first }
+}
 
 // ---------- views: records plus lookups ----------
 function affiliateView(a: Affiliate) {
   const db = getDb()
+  const rival = rivalFor(db, a)
+  const dupId = a.duplicateOf ?? (rival ? rival.affiliateId ?? rival.id : null)
   return {
     ...a,
-    passesChecks: passesChecks(a),
-    duplicate: () => (a.duplicateOf ? affiliateView(db.affiliates.find((x) => x.id === a.duplicateOf)!) : null),
+    duplicateOf: dupId,
+    passesChecks: passesChecks(a, db),
+    claimedBy: rival ? { claimId: rival.id, agency: rival.agency, claimedAt: rival.claimedAt } : null,
+    duplicate: () => { const d = dupId ? db.affiliates.find((x) => x.id === dupId) : null; return d ? affiliateView(d) : null },
     videos: () => db.videos.filter((v) => v.affiliateId === a.id).map(videoView),
     sampleRequests: () => db.samples.filter((s) => s.affiliateId === a.id).map(sampleView),
     activity: () => db.activity.filter((x) => x.targetIds.includes(a.id)),
@@ -62,7 +137,7 @@ function submissionView(db: Db, month: string) {
     approved: hidden.approved + count("APPROVED") + count("ACTIVE"),
     rejected: hidden.rejected + count("REJECTED"),
     waiting: hidden.waiting + count("WAITING"),
-    waitingPassing: rows.filter((a) => a.status === "WAITING" && passesChecks(a)).length,
+    waitingPassing: rows.filter((a) => a.status === "WAITING" && passesChecks(a, db)).length,
     affiliates: () => rows.map(affiliateView),
   }
 }
@@ -95,6 +170,7 @@ export const rootValue = {
       currentMonth: CURRENT_MONTH,
       videosToReview: db.videos.filter((v) => v.status === "NEEDS_REVIEW").length,
       samplesToApprove: db.samples.filter((s) => s.status === "REQUESTED").length,
+      openConflicts: (sweepClaims(), getDb().claims.filter((c) => c.status === "CONFLICT").length),
       sampleRecords: db.affiliates.length,
     }
   },
@@ -107,7 +183,7 @@ export const rootValue = {
       (!filter?.agency || a.agency === filter.agency) &&
       (!filter?.status || a.status === filter.status) &&
       (!filter?.month || a.submittedMonth === filter.month) &&
-      (filter?.failsChecks === undefined || filter.failsChecks === null || filter.failsChecks === !passesChecks(a)) &&
+      (filter?.failsChecks === undefined || filter.failsChecks === null || filter.failsChecks === !passesChecks(a, getDb())) &&
       (!q || a.handle.toLowerCase().includes(q) || a.name.toLowerCase().includes(q) || a.city.toLowerCase().includes(q)))
     const size = Math.max(1, Math.min(pageSize, 1000))
     const pages = Math.max(1, Math.ceil(rows.length / size))
@@ -154,6 +230,28 @@ export const rootValue = {
     return getDb().products
   },
 
+  agencies() {
+    return getDb().agencies.map((a) => agencyView(a.name))
+  },
+
+  agency({ slug }: { slug: string }) {
+    sweepClaims()
+    const a = getDb().agencies.find((x) => x.slug === slug)
+    return a ? agencyView(a.name) : null
+  },
+
+  claims({ status, agency, handle }: { status?: ClaimStatus; agency?: string; handle?: string }) {
+    sweepClaims()
+    const h = handle ? normHandle(handle) : ""
+    return getDb().claims.filter((c) => (!status || c.status === status) && (!agency || c.agency === agency) && (!h || c.handle.includes(h)))
+      .sort((a, b) => b.claimedAt.localeCompare(a.claimedAt)).map(claimView)
+  },
+
+  claim({ id }: { id: string }) {
+    const c = getDb().claims.find((x) => x.id === id)
+    return c ? claimView(c) : null
+  },
+
   activity({ limit = 20, targetId }: { limit?: number; targetId?: string }) {
     return getDb().activity.filter((a) => !targetId || a.targetIds.includes(targetId)).slice(0, limit)
   },
@@ -164,12 +262,15 @@ export const rootValue = {
     if (!rows.length) throw new Error("The list has no rows.")
     return mutate((db) => {
       const added: string[] = []
+      const claimIds: string[] = []
+      const conflicts: string[] = []
       for (const row of rows) {
         const handle = row.handle.trim().replace(/^@/, "").toLowerCase()
         if (!handle) continue
         const followers = Math.max(0, Math.round(row.followers || 0))
         const tier = tierFor(followers)
-        const existing = db.affiliates.find((a) => a.handle.toLowerCase() === handle && !a.duplicateOf)
+        // An earlier list from the same agency. Other agencies are checked through the claims table below.
+        const existing = db.affiliates.find((a) => a.handle.toLowerCase() === handle && a.agency === AGENCY && !a.duplicateOf)
         // Followers are "verified" when the number is plausible and the handle looks real. A demo rule, stated in the UI.
         const verified = followers >= 1000 && /^[a-z0-9._]{3,30}$/.test(handle)
         const id = nextId(db, "aff")
@@ -177,12 +278,17 @@ export const rootValue = {
           id, handle, name: row.name?.trim() || handle, city: row.city?.trim() || "",
           platform: row.platform ?? "SHOPEE", tier, followers, agency: AGENCY, status: "WAITING", submittedMonth: month,
           affiliateCenter: row.affiliateCenter ?? true, followersVerified: verified, duplicateOf: existing?.id ?? null,
-          samplesSent: 0, lastSaleDate: null, commissionRate: COMMISSION[tier], gmv: 0, orders: 0,
+          samplesSent: 0, lastSaleDate: null, commissionRate: COMMISSION[tier], gmv: 0, nmv: 0, orders: 0,
           decisionReason: null, decidedBy: null, decidedAt: null,
         })
         added.push(id)
+        // The upload registers a claim for each name, timestamped now (16 Dec 2026). Not yet in the Targeted Campaign.
+        const res = addClaim(db, { handle, agency: AGENCY, at: new Date().toISOString(), targetedCampaign: false, affiliateId: id })
+        if (res.created) claimIds.push(res.claim.id)
+        if (res.first) conflicts.push(res.claim.id)
       }
       logActivity(db, { actor: ctx.actor, role: ctx.role, action: `Uploaded ${fmt(added.length)} names`, detail: `${monthLabel(month)} list`, targetIds: added })
+      if (claimIds.length) logActivity(db, { actor: ctx.actor, role: ctx.role, action: `Registered ${fmt(claimIds.length)} creator ${claimIds.length === 1 ? "claim" : "claims"}`, detail: conflicts.length ? `${fmt(conflicts.length)} in conflict with an earlier claim` : "From the list upload", targetIds: claimIds })
       return submissionView(db, month)
     })
   },
@@ -302,11 +408,83 @@ export const rootValue = {
       const a: Affiliate = {
         id: nextId(db, "aff"), handle: h, name: name.trim() || h, city: "", platform, tier, followers, agency: AGENCY,
         status: "WAITING", submittedMonth: CURRENT_MONTH, affiliateCenter: affiliateCenter ?? platform !== "TIKTOK", followersVerified: true, duplicateOf: null,
-        samplesSent: 0, lastSaleDate: null, commissionRate: COMMISSION[tier], gmv: 0, orders: 0, decisionReason: null, decidedBy: null, decidedAt: null,
+        samplesSent: 0, lastSaleDate: null, commissionRate: COMMISSION[tier], gmv: 0, nmv: 0, orders: 0, decisionReason: null, decidedBy: null, decidedAt: null,
       }
       db.affiliates.push(a)
       logActivity(db, { actor: `@${h}`, role: ctx.role, action: "Signed up as a creator", detail: `${platform === "BOTH" ? "Shopee and TikTok" : platform === "SHOPEE" ? "Shopee" : "TikTok"}, waiting for approval`, targetIds: [a.id] })
       return affiliateView(a)
+    })
+  },
+
+  claimCreator({ handle, agency, targetedCampaign, profileUrl: url, evidence }: { handle: string; agency?: string | null; targetedCampaign?: boolean | null; profileUrl?: string | null; evidence?: { kind: EvidenceKind; fileName: string; dataUrl: string } | null }, ctx: GqlContext) {
+    const h = normHandle(handle)
+    if (!/^[a-z0-9._]{3,30}$/.test(h)) throw new Error("Add a Shopee username: 3 to 30 letters, numbers, dots or underscores.")
+    const who = ctx.role === "DESHA" ? ctx.actor : agency?.trim()
+    if (!who || !getDb().agencies.some((a) => a.name === who)) throw new Error("Choose the agency.")
+    if (evidence && !/^data:image\//.test(evidence.dataUrl)) throw new Error("Evidence must be an image.")
+    return mutate((db) => {
+      const recs = db.affiliates.filter((a) => a.handle === h && a.agency === who)
+      const res = addClaim(db, { handle: h, agency: who, at: new Date().toISOString(), targetedCampaign: !!targetedCampaign, affiliateId: recs[0]?.id ?? null, profileUrl: url })
+      if (!res.created) throw new Error(`${who} already holds a claim on @${h}.`)
+      if (evidence) res.claim.evidence.push({ id: nextId(db, "evd"), kind: evidence.kind, fileName: evidence.fileName, dataUrl: evidence.dataUrl, addedAt: res.claim.claimedAt, addedBy: ctx.actor })
+      logActivity(db, { actor: ctx.actor, role: ctx.role, action: `Claimed @${h}`, detail: res.first ? conflictNote(res.first) : `${who}, ${targetedCampaign ? "in the Targeted Campaign" : "not in the Targeted Campaign yet"}`, targetIds: [res.claim.id, ...(res.first ? [res.first.id] : []), ...recs.map((a) => a.id)] })
+      return claimView(res.claim)
+    })
+  },
+
+  markTargetedCampaign({ id }: { id: string }, ctx: GqlContext) {
+    return mutate((db) => {
+      const c = find(db.claims, id, "Claim")
+      if (!isActive(c)) throw new Error("This claim is no longer active.")
+      if (ctx.role === "DESHA" && c.agency !== ctx.actor) throw new Error("Only the agency that holds the claim can change it.")
+      if (!c.targetedCampaign) { c.targetedCampaign = true; c.targetedAt = new Date().toISOString() }
+      logActivity(db, { actor: ctx.actor, role: ctx.role, action: `Added @${c.handle} to the Targeted Campaign`, detail: c.agency, targetIds: [c.id] })
+      return claimView(c)
+    })
+  },
+
+  addClaimEvidence({ id, kind, fileName, dataUrl }: { id: string; kind: EvidenceKind; fileName: string; dataUrl: string }, ctx: GqlContext) {
+    if (!/^data:image\//.test(dataUrl)) throw new Error("Evidence must be an image.")
+    if (dataUrl.length > 400_000) throw new Error("The image is too large. Use a smaller screenshot.")
+    return mutate((db) => {
+      const c = find(db.claims, id, "Claim")
+      if (ctx.role === "DESHA" && c.agency !== ctx.actor) throw new Error("Only the agency that holds the claim can add evidence.")
+      if (c.evidence.length >= 4) throw new Error("A claim holds up to 4 images.")
+      c.evidence.push({ id: nextId(db, "evd"), kind, fileName: fileName.slice(0, 80), dataUrl, addedAt: new Date().toISOString(), addedBy: ctx.actor })
+      logActivity(db, { actor: ctx.actor, role: ctx.role, action: `Added evidence to the claim on @${c.handle}`, detail: kind === "CHAT" ? "Outreach chat" : "Sample approval", targetIds: [c.id] })
+      return claimView(c)
+    })
+  },
+
+  resolveClaim({ id, decision, note }: { id: string; decision: ClaimDecision; note?: string | null }, ctx: GqlContext) {
+    if (ctx.role !== "TEAM") throw new Error("Only the Himalaya team resolves a conflict.")
+    return mutate((db) => {
+      const later = find(db.claims, id, "Claim")
+      if (later.status !== "CONFLICT") throw new Error("This claim has no open conflict.")
+      const first = find(db.claims, later.conflictWith ?? "", "Earlier claim")
+      const next = decide(decision)
+      const now = new Date().toISOString()
+      const text = note?.trim() ?? ""
+      const apply = (c: Claim, status: ClaimStatus) => {
+        if (c.status !== status && status === "RELEASED") c.endedAt = now
+        c.status = status
+        c.resolution = { decision, note: text, by: ctx.actor, at: now }
+      }
+      apply(first, next.first)
+      apply(later, next.later)
+      // Other open conflicts that pointed at a claim released now: point them at the current holder, or they own the creator.
+      db.claims.filter((x) => x.status === "CONFLICT" && x.id !== later.id && (x.conflictWith === first.id || x.conflictWith === later.id) && db.claims.find((y) => y.id === x.conflictWith)?.status === "RELEASED")
+        .forEach((x) => {
+          const next = rivalClaim(db.claims.filter((y) => y.id !== x.id), x.handle, x.agency)
+          if (next) x.conflictWith = next.id // the team decides again against the current holder
+          else { x.status = "CLAIMED"; x.conflictWith = null }
+          logActivity(db, { actor: ctx.actor, role: ctx.role, action: `Updated ${x.agency}'s claim on @${x.handle}`, detail: x.status === "CLAIMED" ? "No earlier claim is left, so this claim now owns the creator" : `Now in conflict with ${db.claims.find((y) => y.id === x.conflictWith)!.agency}`, targetIds: [x.id] })
+        })
+      // A transfer restarts nothing: the new owner keeps its own claim time and lock.
+      const what = decision === "KEEP_FIRST" ? `Kept ${first.agency}'s claim on @${later.handle}` : decision === "TRANSFER" ? `Transferred @${later.handle} to ${later.agency}` : `Released @${later.handle}`
+      const detail = decision === "KEEP_FIRST" ? `${later.agency}'s later claim released` : decision === "TRANSFER" ? `${first.agency}'s claim released` : "Both claims released. Any agency can claim again."
+      logActivity(db, { actor: ctx.actor, role: ctx.role, action: what, detail: detail + (text ? `. ${text}` : ""), targetIds: [later.id, first.id, ...[later.affiliateId, first.affiliateId].filter((x): x is string => !!x)] })
+      return [claimView(first), claimView(later)]
     })
   },
 

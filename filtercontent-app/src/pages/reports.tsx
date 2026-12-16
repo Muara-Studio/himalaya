@@ -9,16 +9,18 @@ import type { Platform, SampleStatus, Tier, VideoStatus } from "@/gql/types"
 import { downloadCsv } from "@/lib/csv"
 import { date, num, PLATFORM_LABEL, rupiah, SAMPLE_STATUS_LABEL, TIER_COLOR, TIER_LABEL, VIDEO_STATUS_LABEL } from "@/lib/format"
 import { TODAY } from "@/store/seed"
+import { ALBARSHA_FEE, albarshaFee, FEE_BASIS, feeSummary } from "@/lib/fees"
+import { Percent } from "@/components/icons"
 
 const QUERY = /* GraphQL */ `
   query WeeklyReport {
     stats { activeCount target byTier { key count } }
-    affiliates(filter: { status: ACTIVE }, pageSize: 1000) { items { id handle name tier platform gmv orders samplesSent } }
+    affiliates(filter: { status: ACTIVE }, pageSize: 1000) { items { id handle name tier platform gmv nmv orders samplesSent } }
     videos { id status platform createdAt affiliateId }
     sampleRequests { id status route skus updatedAt }
   }
 `
-type Creator = { id: string; handle: string; name: string; tier: Tier; platform: Platform; gmv: number; orders: number; samplesSent: number }
+type Creator = { id: string; handle: string; name: string; tier: Tier; platform: Platform; gmv: number; nmv: number; orders: number; samplesSent: number }
 type Data = {
   stats: { activeCount: number; target: number; byTier: { key: Tier; count: number }[] }
   affiliates: { items: Creator[] }
@@ -43,6 +45,7 @@ export function ReportsPage() {
 
   const creators = [...data.affiliates.items].sort((a, b) => b.gmv - a.gmv)
   const totalGmv = creators.reduce((s, c) => s + c.gmv, 0)
+  const fees = feeSummary(creators)
   const passed = data.videos.filter((v) => v.status === "PASSED")
   const passedWeek = passed.filter((v) => inWeek(v.createdAt)).length
   const videosBy = (s: VideoStatus) => data.videos.filter((v) => v.status === s).length
@@ -70,11 +73,15 @@ export function ReportsPage() {
       ["Approved videos", passed.length],
       ["Approved videos this week", passedWeek],
       ["Sample units sent", sentUnits],
+      ["NMV 30 days, sample records (Rp)", fees.nmv],
+      ["Albarsha fee (est.), sample records (Rp)", fees.fee],
+      ["Albarsha fee basis", FEE_BASIS],
+      ...fees.byTier.map((t) => [`Albarsha fee (est.) ${TIER_LABEL[t.tier]}, ${t.rate}% (Rp)`, t.fee]),
       ...TIERS.map((t) => [`Active ${TIER_LABEL[t]}`, data.stats.byTier.find((x) => x.key === t)?.count ?? 0]),
       ...platformRows.map((r) => [`GMV 30 days on ${PLATFORM_LABEL[r.p]} (Rp)`, r.gmv]),
       [],
-      ["handle", "name", "tier", "platform", "gmv_30_days_rp", "orders_30_days", "approved_videos", "samples_sent"],
-      ...creators.map((c) => [c.handle, c.name, TIER_LABEL[c.tier], PLATFORM_LABEL[c.platform], c.gmv, c.orders, approvedFor(c.id), c.samplesSent]),
+      ["handle", "name", "tier", "platform", "gmv_30_days_rp", "nmv_30_days_rp", "albarsha_fee_rate_pct", "albarsha_fee_est_rp", "orders_30_days", "approved_videos", "samples_sent"],
+      ...creators.map((c) => [c.handle, c.name, TIER_LABEL[c.tier], PLATFORM_LABEL[c.platform], c.gmv, c.nmv, ALBARSHA_FEE[c.tier], albarshaFee(c.nmv, c.tier), c.orders, approvedFor(c.id), c.samplesSent]),
     ])
     toast("Downloaded the weekly report as CSV")
   }
@@ -85,8 +92,9 @@ export function ReportsPage() {
     </PageHead>
     <div className="hcf-stack">
       <Panel pad={false}>
-        <Stats cols={4}>
-          <Stat label="GMV, 30 days" icon={Report} value={rupiah(totalGmv)} note={`${num(creators.length)} active creators in the sample records`} />
+        <Stats cols={5}>
+          <Stat label="GMV, 30 days" icon={Report} value={rupiah(totalGmv)} note={`NMV ${rupiah(fees.nmv)}, ${num(creators.length)} active creators`} />
+          <Stat label="Albarsha fee (est.)" icon={Percent} value={rupiah(fees.fee)} note="Of NMV, sample data, Proposed" />
           <Stat label="Approved videos" icon={Video} value={num(passed.length)} note={`${num(passedWeek)} this week, ${num(videosBy("NEEDS_REVIEW"))} wait for review`} />
           <Stat label="Active creators" icon={Users} value={num(data.stats.activeCount)} of={num(data.stats.target)} note="All records" />
           <Stat label="Sample units sent" icon={Package} value={num(sentUnits)} note={`${num(sentWeek.length)} ${sentWeek.length === 1 ? "request" : "requests"} moved this week`} />
@@ -135,12 +143,25 @@ export function ReportsPage() {
         </Panel>
       </Grid>
 
-      <Panel title="Creators" icon={Users} pad={false} count={num(creators.length)} hint="Active sample records, by GMV">
+      <Panel title="Albarsha fee by tier" icon={Percent} pad={false} hint={`Est. from sample data. Fee basis: ${FEE_BASIS}.`} tour="reports-fee">
+        <Table label="Albarsha fee by tier" rows={fees.byTier} rowKey={(t) => t.tier} columns={[
+          { key: "tier", label: "Tier", cell: (t) => <span className="inline-flex items-center gap-2 font-medium"><i className="w-2 h-2 rounded-full" style={{ background: TIER_COLOR[t.tier] }} aria-hidden />{TIER_LABEL[t.tier]}</span> },
+          { key: "rate", label: "Fee", end: true, cell: (t) => <span className="num">{t.rate}%</span> },
+          { key: "n", label: "Creators", end: true, hide: "phone", cell: (t) => <span className="num">{num(t.creators)}</span> },
+          { key: "gmv", label: "GMV", end: true, hide: "tablet", cell: (t) => <span className="num">{rupiah(t.gmv)}</span> },
+          { key: "nmv", label: "NMV", end: true, hide: "phone", cell: (t) => <span className="num">{rupiah(t.nmv)}</span> },
+          { key: "fee", label: "Albarsha fee (est.)", end: true, cell: (t) => <span className="num font-medium" data-fee-tier={t.tier} data-fee={t.fee}>{rupiah(t.fee)}</span> },
+        ]} footer={<><span className="font-medium">Total</span><span className="num font-medium" data-fee-total={fees.fee}>{rupiah(fees.fee)} on {rupiah(fees.nmv)} NMV</span></>} />
+      </Panel>
+
+      <Panel title="Creators" icon={Users} pad={false} count={num(creators.length)} hint="Active sample records, by GMV. NMV is sample data, about 90% of GMV.">
         <Table label="Creators by GMV" rows={creators.slice((page - 1) * PAGE, page * PAGE)} rowKey={(c) => c.id} columns={[
           { key: "who", label: "Creator", cell: (c) => <div className="min-w-[120px] max-w-[240px]"><Person name={c.name} sub={`@${c.handle}`} /></div> },
           { key: "tier", label: "Tier", hide: "phone", cell: (c) => <Pill tone="brand">{TIER_LABEL[c.tier]}</Pill> },
           { key: "platform", label: "Platform", hide: "tablet", cell: (c) => <span className="whitespace-nowrap">{PLATFORM_LABEL[c.platform]}</span> },
           { key: "gmv", label: "GMV 30 days", end: true, cell: (c) => <span className="num">{rupiah(c.gmv)}</span> },
+          { key: "nmv", label: "NMV 30 days", end: true, hide: "phone", cell: (c) => <span className="num">{rupiah(c.nmv)}</span> },
+          { key: "fee", label: "Albarsha fee (est.)", end: true, hide: "phone", cell: (c) => <span className="num">{rupiah(albarshaFee(c.nmv, c.tier))}</span> },
           { key: "orders", label: "Orders", end: true, hide: "phone", cell: (c) => <span className="num">{num(c.orders)}</span> },
           { key: "videos", label: "Approved videos", end: true, hide: "tablet", cell: (c) => <span className="num">{num(approvedFor(c.id))}</span> },
         ]} footer={pages > 1 && <><span className="num">{num((page - 1) * PAGE + 1)} to {num(Math.min(page * PAGE, creators.length))} of {num(creators.length)}</span><Pager page={page} pages={pages} onPage={setPage} /></>} />

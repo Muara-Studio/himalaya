@@ -1,0 +1,156 @@
+// Agency rules flow (16 Dec 2026): claim conflict then resolve, evidence upload, QR and agency view, expired claims, fee totals.
+// Same setup as tools/check.mjs. Usage: node tools/check-claims.mjs [baseUrl] [outDir]
+import { createRequire } from "node:module"
+import { mkdirSync } from "node:fs"
+import assert from "node:assert/strict"
+const require = createRequire("/Users/thomasarya/MCP Figma - Muara/motoijo-web/tools/package.json")
+const { chromium } = require("playwright")
+const base = process.argv[2] ?? "http://127.0.0.1:3048/filtercontent/"
+const out = process.argv[3] ?? "/private/tmp/hcf-shots"
+mkdirSync(out, { recursive: true })
+const errors = []
+const ok = (label, value) => console.log("ok", label, value ?? "")
+
+const browser = await chromium.launch({ channel: "chrome", headless: true })
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })
+await ctx.addInitScript(() => { if (!localStorage.getItem("hcf:tour-seen")) localStorage.setItem("hcf:tour-seen", '["TEAM","DESHA","CREATOR"]') })
+const page = await ctx.newPage()
+page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()) })
+page.on("pageerror", (e) => errors.push(e.message))
+const shot = (n) => page.screenshot({ path: `${out}/claims-flow-${n}.png` })
+const db = () => page.evaluate(() => JSON.parse(localStorage.getItem("hcf:db")))
+const tabCount = async (name) => Number((await page.getByRole("tab", { name: new RegExp("^" + name) }).innerText()).replace(/\D/g, ""))
+
+// Seed: 4 open conflicts, 2 expired, three agencies.
+await page.goto(base + "#/claims", { waitUntil: "networkidle" })
+let d = await db()
+assert.equal(d.agencies.length, 3)
+assert.equal(d.claims.filter((c) => c.status === "CONFLICT").length, 4)
+assert.equal(d.claims.filter((c) => c.status === "EXPIRED").length, 2)
+assert.ok(d.activity.some((a) => /expired/.test(a.action)), "expiry is logged")
+ok("seed: 4 conflicts, 2 expired, expiry logged")
+
+// The monthly list duplicate check names the agency and date from the claims table.
+await page.goto(base + "#/submissions", { waitUntil: "networkidle" })
+await page.getByRole("tab", { name: /Failed a check/ }).click()
+const dupTitle = await page.locator('[aria-label^="Claimed by "]').first().getAttribute("aria-label")
+assert.match(dupTitle, /^Claimed by Agency [BC] \(sample\) on \d+ \w+ 2026$/)
+ok("monthly list duplicate:", dupTitle)
+
+// 1. Conflict, then resolve.
+await page.goto(base + "#/claims?status=conflict", { waitUntil: "networkidle" })
+assert.equal(await tabCount("Conflict"), 4)
+await shot("1-conflicts")
+await page.locator("tbody tr.is-link").first().click()
+await page.waitForSelector(".hcf-drawer[open] .hcf-compare")
+assert.equal(await page.locator(".hcf-drawer[open] .hcf-compare > .hcf-card").count(), 2)
+await page.waitForTimeout(300)
+await shot("2-compare")
+await page.locator(".hcf-drawer[open]").getByRole("textbox").fill("Chat screenshot is older")
+await page.locator(".hcf-drawer[open]").getByRole("button", { name: "Keep the first" }).click()
+await page.waitForTimeout(400)
+assert.equal(await tabCount("Conflict"), 3)
+d = await db()
+assert.ok(d.activity[0].action.startsWith("Kept ") && d.activity[0].detail.includes("Chat screenshot is older"), "decision logged")
+ok("resolved: keep the first, logged:", d.activity[0].action)
+
+// 2. Register a later claim with evidence: conflict straight away.
+const taken = d.claims.find((c) => c.agency === "Agency B (sample)" && c.status === "CLAIMED")
+await page.getByRole("button", { name: "Register a claim" }).click()
+const dlg = page.getByRole("dialog", { name: "Register a claim" })
+await dlg.getByPlaceholder("dewi.wulandari").fill(taken.handle)
+await dlg.locator("select").first().selectOption("Agency C (sample)")
+const png = await page.evaluate(() => {
+  const c = document.createElement("canvas"); c.width = 1200; c.height = 1800
+  const g = c.getContext("2d"); g.fillStyle = "#e3f1ef"; g.fillRect(0, 0, 1200, 1800); g.fillStyle = "#006768"; g.fillRect(100, 100, 1000, 300)
+  return c.toDataURL("image/png").split(",")[1]
+})
+await dlg.locator('input[type="file"]').setInputFiles({ name: "outreach-chat.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") })
+await dlg.locator(".hcf-thumb img").waitFor()
+await dlg.getByRole("button", { name: "Register claim" }).click()
+await page.waitForSelector(".hcf-drawer[open] .hcf-compare")
+const toastText = await page.locator(".hcf-toast").last().innerText()
+assert.match(toastText, /Conflict: claimed by Agency B \(sample\) on/)
+ok("new claim toast:", toastText)
+d = await db()
+const mine = d.claims.find((c) => c.handle === taken.handle && c.agency === "Agency C (sample)")
+assert.equal(mine.status, "CONFLICT")
+assert.ok(mine.evidence[0].dataUrl.startsWith("data:image/jpeg"), "downscaled to JPEG")
+assert.ok(mine.evidence[0].dataUrl.length < 120_000, "small dataURL")
+ok("evidence stored, bytes:", mine.evidence[0].dataUrl.length)
+// Add a second image from the drawer, then open it.
+await page.locator(".hcf-drawer[open]").locator('input[type="file"]').setInputFiles({ name: "sample-approval.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") })
+await page.waitForTimeout(500)
+d = await db()
+assert.equal(d.claims.find((c) => c.id === mine.id).evidence.length, 2)
+await page.locator(".hcf-drawer[open] .hcf-compare .hcf-thumb").last().click()
+await page.waitForSelector(".hcf-evidence-full img")
+await page.waitForTimeout(300)
+await shot("3-evidence")
+ok("evidence drawer opens")
+await page.keyboard.press("Escape")
+await page.waitForTimeout(200)
+await page.locator(".hcf-drawer[open]").getByRole("button", { name: /Transfer to Agency C/ }).click()
+await page.waitForTimeout(400)
+d = await db()
+assert.equal(d.claims.find((c) => c.id === mine.id).status, "CLAIMED")
+assert.equal(d.claims.find((c) => c.id === taken.id).status, "RELEASED")
+ok("transfer works")
+await page.keyboard.press("Escape")
+
+// 3. Expired tab.
+await page.goto(base + "#/claims?status=expired", { waitUntil: "networkidle" })
+assert.equal(await tabCount("Expired"), 2)
+ok("expired tab shows 2")
+
+// 4. Agency access: QR renders offline and the link opens the agency view.
+await page.goto(base + "#/agencies", { waitUntil: "networkidle" })
+await page.waitForSelector("img[data-qr-for]")
+const qrs = await page.locator("img[data-qr-for]").evaluateAll((els) => els.map((e) => ({ src: e.getAttribute("src").slice(0, 22), url: e.dataset.qrFor })))
+assert.equal(qrs.length, 3)
+assert.ok(qrs.every((q) => q.src === "data:image/png;base64,"))
+assert.deepEqual(qrs.map((q) => q.url), ["desha-17", "agency-b", "agency-c"].map((s) => `https://muara-studio.github.io/himalaya/filtercontent/#/agency/${s}`))
+assert.ok((await page.locator("main").innerText()).includes("Planned feature."))
+await shot("4-agencies")
+const qrDl = page.waitForEvent("download")
+await page.getByRole("button", { name: "Download QR: Desha 17" }).click()
+assert.equal((await qrDl).suggestedFilename(), "qr-desha-17.png")
+ok("QR codes:", qrs.length)
+await page.getByRole("link", { name: "Open dashboard: Agency B (sample)" }).click()
+await page.waitForSelector("h1:has-text('Agency B (sample) dashboard')")
+assert.ok(page.url().endsWith("#/agency/agency-b"))
+assert.equal(await page.evaluate(() => localStorage.getItem("hcf:role")), '"DESHA"')
+assert.ok((await page.locator(".hcf-role summary").innerText()).includes("Agency B (sample)"))
+assert.ok((await page.locator("main").innerText()).includes("Planned feature."))
+ok("open dashboard switches the role to Agency B")
+// The QR link itself, opened fresh.
+await page.goto(qrs[0].url.replace("https://muara-studio.github.io/himalaya/filtercontent/", base), { waitUntil: "networkidle" })
+await page.waitForSelector("h1:has-text('Desha 17 dashboard')")
+await page.waitForTimeout(300)
+await shot("5-agency-desha")
+ok("QR link opens the Desha 17 view")
+
+// 5. Fee totals add up.
+await page.evaluate(() => localStorage.setItem("hcf:role", '"TEAM"'))
+await page.goto(base + "#/reports", { waitUntil: "networkidle" })
+await page.reload({ waitUntil: "networkidle" })
+const tiers = await page.locator("[data-fee-tier]").evaluateAll((els) => els.map((e) => Number(e.dataset.fee)))
+const total = Number(await page.locator("[data-fee-total]").getAttribute("data-fee-total"))
+assert.equal(tiers.reduce((a, b) => a + b, 0), total)
+d = await db()
+const rate = { MEGA: 10, MACRO: 10, MICRO: 15, NANO: 18 }
+const expected = d.affiliates.filter((a) => a.status === "ACTIVE").reduce((s, a) => s + Math.round(a.nmv * rate[a.tier] / 100), 0)
+assert.equal(total, expected)
+assert.ok(d.affiliates.filter((a) => a.status === "ACTIVE").every((a) => a.nmv >= a.gmv * 0.85 && a.nmv <= a.gmv * 0.95))
+const csv = page.waitForEvent("download")
+await page.getByRole("button", { name: "Export CSV" }).click()
+const csvText = await (await csv).createReadStream().then((s) => new Promise((res) => { let t = ""; s.on("data", (c) => (t += c)); s.on("end", () => res(t)) }))
+assert.ok(csvText.includes("albarsha_fee_est_rp") && csvText.includes("nmv_30_days_rp") && csvText.includes(String(total)))
+await page.locator("[data-fee-total]").scrollIntoViewIfNeeded()
+await shot("6-reports-fee")
+ok("fee total adds up:", total)
+
+await ctx.close()
+await browser.close()
+console.log(errors.length ? "Errors:\n" + errors.join("\n") : "No console errors.")
+process.exit(errors.length ? 1 : 0)

@@ -8,6 +8,7 @@ import {
   IconInfoCircle, IconLayoutDashboard, IconLink, IconListCheck, IconLock, IconMenu2, IconMountain, IconPackage, IconPercentage, IconPhoto,
   IconPlayerPlay, IconRefresh, IconReportAnalytics, IconSearch, IconSettings, IconShoppingBag, IconTarget, IconTrendingUp,
   IconTruck, IconUpload, IconUser, IconUsers, IconUsersGroup, IconVideo, IconX, IconCircleHalf2, IconFaceId, IconLoader2, IconWifiOff,
+  IconQrcode, IconUserCheck, IconScale, IconExternalLink, IconHourglass, IconPlus,
 } from "@tabler/icons-react"
 
 export type IconProps = { size?: number; stroke?: number; className?: string; "aria-hidden"?: boolean; "aria-label"?: string }
@@ -73,3 +74,9 @@ export const CircleHalf = t(IconCircleHalf2)
 export const FaceScan = t(IconFaceId)
 export const Loader = t(IconLoader2)
 export const Offline = t(IconWifiOff)
+export const QrCode = t(IconQrcode)
+export const UserCheck = t(IconUserCheck)
+export const Scale = t(IconScale)
+export const External = t(IconExternalLink)
+export const Hourglass = t(IconHourglass)
+export const Plus = t(IconPlus)

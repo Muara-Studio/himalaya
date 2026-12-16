@@ -2,7 +2,14 @@
 export type { Platform, Tier, AffiliateStatus, VideoStatus, SampleRoute, SampleStatus, Role, Check, CheckState, ReviewerChecklist, Activity, FaceTag, TiktokVideo } from "@/store/types"
 import type { Affiliate as StoreAffiliate, Check, FaceTag, ReviewerChecklist, SampleRoute, SampleStatus, Platform, Tier, TiktokVideo, VideoStatus } from "@/store/types"
 
-export type Affiliate = StoreAffiliate & { passesChecks: boolean }
+export type Affiliate = StoreAffiliate & { passesChecks: boolean; claimedBy: { claimId: string; agency: string; claimedAt: string } | null }
+
+export type { ClaimStatus, ClaimDecision, EvidenceKind, Evidence } from "@/store/types"
+import type { Claim as StoreClaim, ClaimDecision } from "@/store/types"
+export type Claim = StoreClaim & { agencySlug: string; conflictNote: string | null; suggestion: ClaimDecision | null; openConflicts: number }
+export interface Agency {
+  id: string; slug: string; name: string; sample: boolean; campaign: string; dashboardUrl: string; owned: number; conflicts: number
+}
 
 export interface Video {
   id: string; affiliateId: string | null; fileName: string; durationSec: number; width: number; height: number; frames: string[]
@@ -24,7 +31,7 @@ export interface SampleRequest {
 
 export interface Stats {
   activeCount: number; target: number; waitingCount: number; currentMonth: string
-  videosToReview: number; samplesToApprove: number; sampleRecords: number
+  videosToReview: number; samplesToApprove: number; sampleRecords: number; openConflicts: number
   byTier: { key: Tier; count: number }[]; byPlatform: { key: Platform; count: number }[]; byAgency: { key: string; count: number }[]
 }
 

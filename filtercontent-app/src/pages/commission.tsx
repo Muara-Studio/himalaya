@@ -7,6 +7,7 @@ import {
   Table, Tabs, toast, type Column,
 } from "@/components/ui"
 import { useRole } from "@/app/role"
+import { ALBARSHA_FEE, FEE_BASIS } from "@/lib/fees"
 import { useGql, useGqlMutation } from "@/gql/client"
 import { AFFILIATE_FIELDS } from "@/gql/fragments"
 import type { Affiliate, Tier } from "@/gql/types"
@@ -100,6 +101,21 @@ export function CommissionPage() {
           <p className="sec text-[13px]">Shopee and TikTok pay the commission to the creator through their affiliate programmes. This platform does not pay anyone. It only tracks the rate, the sales and the tier.</p>
         </div>
       </Grid>
+
+      <Panel title="Albarsha performance fee" icon={Percent} pad={false} action={<Proposed />} tour="commission-fee"
+        hint="Full Commission model">
+        <div className="px-4 py-3 border-b border-line grid gap-1">
+          <p className="text-[13px]">Albarsha's fee is charged to Himalaya on affiliate sales. It is separate from the creator commission, which Shopee or TikTok pays to the creator.</p>
+          <p className="sec text-[13px]">Fee basis: {FEE_BASIS}. NMV counts completed orders only, after cancellations and returns. GMV counts orders when they are created.</p>
+        </div>
+        <Table label="Albarsha performance fee by tier" rowKey={(t) => t} rows={["MEGA", "MACRO", "MICRO", "NANO"] as Tier[]} columns={[
+          { key: "tier", label: "Tier", cell: (t) => <span className="inline-flex items-center gap-2 font-medium"><i className="w-2 h-2 rounded-full" style={{ background: TIER_COLOR[t] }} aria-hidden />{TIER_LABEL[t]}</span> },
+          { key: "fee", label: "Albarsha fee", cell: (t) => <span className="font-medium whitespace-nowrap"><span className="num">{ALBARSHA_FEE[t]}%</span> <span className="sec font-normal max-md:hidden">of NMV</span></span> },
+          { key: "paid", label: "Paid by", hide: "phone", cell: () => <span className="whitespace-nowrap">Himalaya, to Albarsha</span> },
+          { key: "creator", label: "Creator commission", hide: "phone", cell: (t) => <span className="whitespace-nowrap sec">{RATE[t]}, paid by Shopee or TikTok</span> },
+          { key: "state", label: "Rate", end: true, cell: () => <Proposed /> },
+        ]} />
+      </Panel>
 
       <Panel title="Upgrade candidates" icon={Trending} pad={false} count={num(candidates.length)}
         hint={`Near the next tier: ${NEAR * 100}% of its follower count. Strong sales: 30-day GMV at ${rupiah(SALES_BAR.NANO!)} (Nano), ${rupiah(SALES_BAR.MICRO!)} (Micro), ${rupiah(SALES_BAR.MACRO!)} (Macro).`}>
