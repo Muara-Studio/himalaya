@@ -52,7 +52,7 @@ for (const width of [1440, 390]) {
     await page.getByRole("button", { name: "Clear" }).click()
     expect("shopee tab order: Shopee link, creator, caption, video file, label, Check content", true === await inOrder(['input[name="shopee-link"]', '.vf-form [role="combobox"]', 'textarea[name="caption"]', '[data-testid="video-file"]', '.vf-form .hcf-switch, .vf-form [role="switch"], .vf-form input[type="checkbox"]', '.vf-foot .hcf-btn.is-primary']))
     await page.fill('input[name="shopee-link"]', "https://id.shp.ee/hmNeem01")
-    expect("shopee: caption stays manual", (await page.locator(".vf-lookup-note").innerText()).startsWith("Shopee has no public link preview"))
+    expect("shopee: registered product link, caption stays manual", (await page.locator(".vf-lookup-note").first().innerText()).startsWith("Registered product link from the product table"))
     await page.setInputFiles('[data-testid="video-file"]', samples + "sample-30s.mp4")
     await page.waitForFunction(() => document.querySelector('[data-readout="Length"]')?.textContent === "30 s", null, { timeout: 15000 })
     expect("file input 30 s: 12 of 20 length points", (await pass("duration")) === "partial" && (await page.locator('[aria-label="Live check results"] [data-check="duration"]').getAttribute("data-points")) === "12")

@@ -78,7 +78,7 @@ export function SubmissionsPage() {
   const selectedFailing = selectedWaiting.filter((id) => !rows.find((a) => a.id === id)?.passesChecks).length
 
   const columns: Column<Affiliate>[] = [
-    { key: "who", label: "Creator", cell: (a) => <div className="min-w-[110px] max-w-[240px]"><Person name={a.name} sub={`@${a.handle}`} /></div> },
+    { key: "who", label: "Creator", cell: (a) => <div className="min-w-[110px] max-w-[240px]"><Person name={a.name} sub={`@${a.handle}`} />{a.source && <Pill className="mt-1" title={a.source}>From content check</Pill>}</div> },
     { key: "tier", label: "Tier", hide: "phone", cell: (a) => <Pill tone="brand">{TIER_LABEL[a.tier]}</Pill> },
     { key: "followers", label: "Followers", end: true, hide: "phone", cell: (a) => <span className="num">{followers(a.followers)}</span> },
     { key: "platform", label: "Platform", hide: "tablet", cell: (a) => <span className="whitespace-nowrap">{PLATFORM_LABEL[a.platform]}</span> },

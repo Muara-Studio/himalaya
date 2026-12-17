@@ -3,8 +3,8 @@
 // are added as functions by the view helpers below (graphql-js calls them).
 import { isFail, runChecks } from "@/lib/checks"
 import type { TiktokLookup } from "@/lib/tiktok"
-import { monthLabel } from "@/lib/format"
-import { CURRENT_MONTH, COMMISSION, AGENCY, tierFor } from "@/store/seed"
+import { monthLabel, TIERS } from "@/lib/format"
+import { CURRENT_MONTH, COMMISSION, AGENCY, CONTENT_CHECK_SOURCE, NO_AGENCY, tierFor } from "@/store/seed"
 import { decide, firstActivityInLock, isActive, LOCK_DAYS, lockEnds, normHandle, profileUrl, rivalClaim, shouldExpire, suggestDecision } from "@/lib/claims"
 import { getDb, logActivity, mutate, nextId, resetDb } from "@/store/store"
 import type { Affiliate, AffiliateStatus, Claim, ClaimDecision, ClaimStatus, Db, EvidenceKind, FaceTag, Platform, Role, SampleRequest, SampleStatus, Tier, TiktokVideo, Video, VideoStatus } from "@/store/types"
@@ -15,7 +15,6 @@ export interface GqlContext {
   actor: string
 }
 
-const TIERS: Tier[] = ["NANO", "MICRO", "MACRO", "MEGA"]
 const fmt = (n: number) => n.toLocaleString("en-US")
 
 /** The claims table decides "duplicate across agencies": another agency claimed this handle earlier (16 Dec 2026). */
@@ -126,7 +125,8 @@ function sampleView(s: SampleRequest) {
 }
 
 function submissionView(db: Db, month: string) {
-  const rows = db.affiliates.filter((a) => a.submittedMonth === month && a.agency === AGENCY)
+  // Desha 17's list, plus creators added from a content check this month: they wait for the same decision (17 Dec 2026).
+  const rows = db.affiliates.filter((a) => a.submittedMonth === month && (a.agency === AGENCY || a.source === CONTENT_CHECK_SOURCE))
   const hidden = db.counters.hiddenSubmission[month] ?? { total: 0, approved: 0, rejected: 0, waiting: 0 }
   const count = (s: AffiliateStatus) => rows.filter((a) => a.status === s).length
   return {
@@ -146,6 +146,65 @@ function find<T extends { id: string }>(list: T[], id: string, what: string): T 
   const item = list.find((x) => x.id === id)
   if (!item) throw new Error(`${what} ${id} was not found.`)
   return item
+}
+
+// ---------- video and new-creator helpers (17 Dec 2026) ----------
+type VideoInput = { affiliateId?: string | null; fileName: string; durationSec: number; width: number; height: number; frames?: string[]; caption: string; platform: Platform; link: string; tiktokLink?: string | null; commercialToggle?: boolean; fileAttached?: boolean | null; faceTag?: FaceTag | null; tiktokVideo?: TiktokVideo | null }
+type NewCreatorInput = { handle: string; platform: Platform; followers?: number | null; agency?: string | null }
+const STATUS_WORD: Record<VideoStatus, string> = { PASSED: "passed", NEEDS_REVIEW: "needs review", NOT_USED: "not used" }
+
+const tiktokOf = (tv: TiktokVideo | null | undefined): TiktokLookup | null => !tv ? null
+  : tv.state === "FOUND" ? { state: "FOUND", handle: tv.handle ?? "", authorName: tv.authorName ?? "", title: "", thumbnailUrl: tv.thumbnailUrl ?? "" }
+  : tv.state === "LIMITED" ? { state: "LIMITED", videoId: "" } : { state: "FAILED" }
+
+/** Runs the checks for one input and stores the video (newest first). No activity entry: the caller logs. */
+function storeVideo(db: Db, input: VideoInput): Video {
+  const tv = input.tiktokVideo ?? null
+  const fileAttached = input.fileAttached !== false
+  const res = runChecks({ ...input, commercialToggle: !!input.commercialToggle, tiktok: tiktokOf(tv), fileAttached }, db.products)
+  const aff = input.affiliateId ? db.affiliates.find((a) => a.id === input.affiliateId) : undefined
+  const video: Video = {
+    id: nextId(db, "vid"), affiliateId: aff?.id ?? null, fileName: input.fileName,
+    durationSec: input.durationSec, width: fileAttached ? input.width : 0, height: fileAttached ? input.height : 0, frames: (input.frames ?? []).slice(0, 4),
+    caption: input.caption, link: input.link, tiktokLink: input.platform === "BOTH" ? input.tiktokLink ?? "" : null, platform: input.platform,
+    commercialToggle: !!input.commercialToggle, productId: res.product?.id ?? null,
+    checks: res.checks, score: res.score, status: res.status,
+    reviewerChecklist: { productVisible: null, packInFirst3s: null, face: null }, reviewedBy: null,
+    faceTag: input.faceTag ? { result: input.faceTag.result, framesWithFace: input.faceTag.framesWithFace, framesChecked: input.faceTag.framesChecked } : null,
+    tiktokVideo: tv ? { state: tv.state, handle: tv.handle ?? null, authorName: tv.authorName ?? null, thumbnailUrl: tv.thumbnailUrl ?? null } : null,
+    createdAt: new Date().toISOString(),
+  }
+  db.videos.unshift(video)
+  return video
+}
+
+/**
+ * A creator who is not in the database yet (17 Dec 2026). WAITING for the current month, source "Added from content check".
+ * Followers are optional: they set the tier. An agency other than "No agency" registers a claim, as a list upload does.
+ */
+function createCreator(db: Db, input: NewCreatorInput, ctx: GqlContext): { affiliate: Affiliate; created: boolean } {
+  const handle = normHandle(input.handle)
+  if (!/^[a-z0-9._]{2,30}$/.test(handle)) throw new Error(`@${handle || "?"} is not a valid username: 2 to 30 letters, numbers, dots or underscores.`)
+  const existing = db.affiliates.find((a) => a.handle.toLowerCase() === handle && !a.duplicateOf)
+  if (existing) return { affiliate: existing, created: false }
+  const agency = input.agency?.trim() || NO_AGENCY
+  if (agency !== NO_AGENCY && !db.agencies.some((a) => a.name === agency)) throw new Error("Choose Desha 17, Agency B, Agency C or No agency.")
+  const known = typeof input.followers === "number" && Number.isFinite(input.followers) && input.followers > 0
+  const followers = known ? Math.round(input.followers!) : 0
+  const tier = tierFor(followers)
+  const a: Affiliate = {
+    id: nextId(db, "aff"), handle, name: handle, city: "", platform: input.platform, tier, followers, agency, status: "WAITING", submittedMonth: CURRENT_MONTH,
+    affiliateCenter: input.platform !== "TIKTOK", followersVerified: known && followers >= 1000, duplicateOf: null,
+    samplesSent: 0, lastSaleDate: null, commissionRate: COMMISSION[tier], gmv: 0, nmv: 0, orders: 0,
+    decisionReason: null, decidedBy: null, decidedAt: null, source: CONTENT_CHECK_SOURCE,
+  }
+  // Newest first, so the record shows on page one of the database and the monthly list.
+  db.affiliates.unshift(a)
+  if (agency !== NO_AGENCY) {
+    const res = addClaim(db, { handle, agency, at: new Date().toISOString(), targetedCampaign: false, affiliateId: a.id })
+    if (res.first) logActivity(db, { actor: ctx.actor, role: ctx.role, action: `Claimed @${handle}`, detail: conflictNote(res.first), targetIds: [res.claim.id, res.first.id, a.id] })
+  }
+  return { affiliate: a, created: true }
 }
 
 // ---------- root ----------
@@ -175,7 +234,7 @@ export const rootValue = {
     }
   },
 
-  affiliates({ filter, search, page = 1, pageSize = 25 }: { filter?: { tier?: Tier; platform?: Platform; agency?: string; status?: AffiliateStatus; month?: string; failsChecks?: boolean }; search?: string; page?: number; pageSize?: number }) {
+  affiliates({ filter, search, page = 1, pageSize = 25 }: { filter?: { tier?: Tier; platform?: Platform; agency?: string; status?: AffiliateStatus; month?: string; failsChecks?: boolean; source?: string }; search?: string; page?: number; pageSize?: number }) {
     const q = search?.trim().toLowerCase().replace(/^@/, "")
     const rows = getDb().affiliates.filter((a) =>
       (!filter?.tier || a.tier === filter.tier) &&
@@ -183,6 +242,7 @@ export const rootValue = {
       (!filter?.agency || a.agency === filter.agency) &&
       (!filter?.status || a.status === filter.status) &&
       (!filter?.month || a.submittedMonth === filter.month) &&
+      (!filter?.source || a.source === filter.source) &&
       (filter?.failsChecks === undefined || filter.failsChecks === null || filter.failsChecks === !passesChecks(a, getDb())) &&
       (!q || a.handle.toLowerCase().includes(q) || a.name.toLowerCase().includes(q) || a.city.toLowerCase().includes(q)))
     const size = Math.max(1, Math.min(pageSize, 1000))
@@ -200,6 +260,11 @@ export const rootValue = {
     const h = handle.trim().toLowerCase().replace(/^@/, "")
     const a = getDb().affiliates.find((x) => x.handle.toLowerCase() === h && !x.duplicateOf)
     return a ? affiliateView(a) : null
+  },
+
+  affiliatesByHandles({ handles }: { handles: string[] }) {
+    const want = new Set(handles.map((h) => normHandle(h)))
+    return getDb().affiliates.filter((a) => !a.duplicateOf && want.has(a.handle.toLowerCase())).map(affiliateView)
   },
 
   submission({ month }: { month: string }) {
@@ -313,29 +378,63 @@ export const rootValue = {
     })
   },
 
-  checkVideo({ input }: { input: { affiliateId?: string; fileName: string; durationSec: number; width: number; height: number; frames?: string[]; caption: string; platform: Platform; link: string; tiktokLink?: string | null; commercialToggle?: boolean; faceTag?: FaceTag | null; tiktokVideo?: TiktokVideo | null } }, ctx: GqlContext) {
+  checkVideo({ input }: { input: VideoInput }, ctx: GqlContext) {
     return mutate((db) => {
-      const tv = input.tiktokVideo ?? null
-      const tiktok: TiktokLookup | null = !tv ? null
-        : tv.state === "FOUND" ? { state: "FOUND", handle: tv.handle ?? "", authorName: tv.authorName ?? "", title: "", thumbnailUrl: tv.thumbnailUrl ?? "" }
-        : tv.state === "LIMITED" ? { state: "LIMITED", videoId: "" } : { state: "FAILED" }
-      const res = runChecks({ ...input, commercialToggle: !!input.commercialToggle, tiktok }, db.products)
-      const aff = input.affiliateId ? db.affiliates.find((a) => a.id === input.affiliateId) : undefined
-      const video: Video = {
-        id: nextId(db, "vid"), affiliateId: aff?.id ?? null, fileName: input.fileName,
-        durationSec: input.durationSec, width: input.width, height: input.height, frames: (input.frames ?? []).slice(0, 4),
-        caption: input.caption, link: input.link, tiktokLink: input.platform === "BOTH" ? input.tiktokLink ?? "" : null, platform: input.platform,
-        commercialToggle: !!input.commercialToggle, productId: res.product?.id ?? null,
-        checks: res.checks, score: res.score, status: res.status,
-        reviewerChecklist: { productVisible: null, packInFirst3s: null, face: null }, reviewedBy: null,
-        faceTag: input.faceTag ? { result: input.faceTag.result, framesWithFace: input.faceTag.framesWithFace, framesChecked: input.faceTag.framesChecked } : null,
-        tiktokVideo: tv ? { state: tv.state, handle: tv.handle ?? null, authorName: tv.authorName ?? null, thumbnailUrl: tv.thumbnailUrl ?? null } : null,
-        createdAt: new Date().toISOString(),
-      }
-      db.videos.unshift(video)
-      const label = { PASSED: "passed", NEEDS_REVIEW: "needs review", NOT_USED: "not used" }[res.status]
-      logActivity(db, { actor: ctx.actor, role: ctx.role, action: "Checked a video", detail: `${input.fileName}, score ${res.score}, ${label}`, targetIds: [video.id, ...(aff ? [aff.id] : [])] })
+      const video = storeVideo(db, input)
+      const aff = video.affiliateId
+      logActivity(db, { actor: ctx.actor, role: ctx.role, action: "Checked a video", detail: `${video.fileName || "No file yet"}, score ${video.score}, ${STATUS_WORD[video.status]}`, targetIds: [video.id, ...(aff ? [aff] : [])] })
       return videoView(video)
+    })
+  },
+
+  // Bulk check (17 Dec 2026): every row is a video. Rows without a file wait for it (fileAttached false).
+  checkVideos({ inputs }: { inputs: VideoInput[] }, ctx: GqlContext) {
+    if (!inputs.length) throw new Error("The bulk check has no rows.")
+    if (inputs.length > 500) throw new Error("Check up to 500 rows at a time.")
+    return mutate((db) => {
+      const videos = inputs.map((input) => storeVideo(db, input))
+      const by = (s: VideoStatus) => videos.filter((v) => v.status === s).length
+      logActivity(db, {
+        actor: ctx.actor, role: ctx.role, action: `Bulk checked ${fmt(videos.length)} ${videos.length === 1 ? "video" : "videos"}`,
+        detail: `${by("PASSED")} passed, ${by("NEEDS_REVIEW")} need review, ${by("NOT_USED")} not used`,
+        targetIds: [...videos.map((v) => v.id), ...new Set(videos.flatMap((v) => (v.affiliateId ? [v.affiliateId] : [])))],
+      })
+      return videos.map(videoView)
+    })
+  },
+
+  attachVideoFile({ id, file }: { id: string; file: { fileName: string; durationSec: number; width: number; height: number; frames?: string[]; faceTag?: FaceTag | null } }, ctx: GqlContext) {
+    return mutate((db) => {
+      const v = find(db.videos, id, "Video")
+      const res = runChecks({ durationSec: file.durationSec, width: file.width, height: file.height, caption: v.caption, platform: v.platform, link: v.link, tiktokLink: v.tiktokLink, commercialToggle: v.commercialToggle, tiktok: tiktokOf(v.tiktokVideo) }, db.products)
+      Object.assign(v, {
+        fileName: file.fileName, durationSec: file.durationSec, width: file.width, height: file.height, frames: (file.frames ?? []).slice(0, 4),
+        checks: res.checks, score: res.score, status: res.status, productId: res.product?.id ?? v.productId,
+        faceTag: file.faceTag ? { result: file.faceTag.result, framesWithFace: file.faceTag.framesWithFace, framesChecked: file.faceTag.framesChecked } : v.faceTag,
+      })
+      logActivity(db, { actor: ctx.actor, role: ctx.role, action: "Attached the video file", detail: `${file.fileName}, score ${res.score}, ${STATUS_WORD[res.status]}`, targetIds: [v.id, ...(v.affiliateId ? [v.affiliateId] : [])] })
+      return videoView(v)
+    })
+  },
+
+  addCreator({ input }: { input: NewCreatorInput }, ctx: GqlContext) {
+    return mutate((db) => {
+      const { affiliate, created } = createCreator(db, input, ctx)
+      if (created) logActivity(db, { actor: ctx.actor, role: ctx.role, action: `Added @${affiliate.handle} as a new creator`, detail: `${CONTENT_CHECK_SOURCE}, ${affiliate.agency}, waiting for approval`, targetIds: [affiliate.id] })
+      return affiliateView(affiliate)
+    })
+  },
+
+  addCreators({ inputs }: { inputs: NewCreatorInput[] }, ctx: GqlContext) {
+    return mutate((db) => {
+      const out = inputs.map((input) => createCreator(db, input, ctx))
+      const added = out.filter((o) => o.created).map((o) => o.affiliate)
+      if (added.length) logActivity(db, {
+        actor: ctx.actor, role: ctx.role, action: `Added ${fmt(added.length)} new ${added.length === 1 ? "creator" : "creators"}`,
+        detail: `${CONTENT_CHECK_SOURCE} (bulk check): ${added.slice(0, 5).map((a) => `@${a.handle}`).join(", ")}${added.length > 5 ? ` and ${added.length - 5} more` : ""}. Waiting for approval.`,
+        targetIds: added.map((a) => a.id),
+      })
+      return out.map((o) => affiliateView(o.affiliate))
     })
   },
 
@@ -346,6 +445,7 @@ export const rootValue = {
       if (decision) {
         if (decision === "NEEDS_REVIEW") throw new Error("Choose PASSED or NOT_USED.")
         if (decision === "PASSED" && v.checks.some((c) => c.required && isFail(c))) throw new Error("A video that fails the length or link check cannot pass.")
+        if (decision === "PASSED" && v.checks.some((c) => c.state === "WAITING")) throw new Error("Attach the file first.")
         v.status = decision
       }
       v.reviewedBy = ctx.actor

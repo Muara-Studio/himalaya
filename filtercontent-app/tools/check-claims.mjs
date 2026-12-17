@@ -138,7 +138,7 @@ const tiers = await page.locator("[data-fee-tier]").evaluateAll((els) => els.map
 const total = Number(await page.locator("[data-fee-total]").getAttribute("data-fee-total"))
 assert.equal(tiers.reduce((a, b) => a + b, 0), total)
 d = await db()
-const rate = { MEGA: 10, MACRO: 10, MICRO: 15, NANO: 18 }
+const rate = { MEGA: 10, MACRO: 10, MID: 15, MICRO: 15, NANO: 15 }
 const expected = d.affiliates.filter((a) => a.status === "ACTIVE").reduce((s, a) => s + Math.round(a.nmv * rate[a.tier] / 100), 0)
 assert.equal(total, expected)
 assert.ok(d.affiliates.filter((a) => a.status === "ACTIVE").every((a) => a.nmv >= a.gmv * 0.85 && a.nmv <= a.gmv * 0.95))

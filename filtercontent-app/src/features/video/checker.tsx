@@ -1,5 +1,7 @@
 // The "Check a video" flow, shared by #/videos (team) and #/creator/upload (creator, simpler).
-// Link first: a TikTok video link fills the caption and creator from oEmbed. Then the file, the caption and the toggle.
+// Link first: a TikTok video link fills the caption and creator from oEmbed. A Shopee Video link does the same through the
+// link reader when one is set (17 Dec 2026). Then the file, the caption and the toggle.
+// A creator who is not in the database can be added inline ("Add @handle as a new creator", 17 Dec 2026).
 // Results update while typing (runChecks in the browser); "Check content" stores the result with the checkVideo mutation.
 // The face detector (lib/face.ts, lazy) tags face or faceless from the file. It does not change the score.
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -16,8 +18,10 @@ import { followers, TIER_LABEL } from "@/lib/format"
 import { PRODUCTS } from "@/store/products"
 import type { Platform } from "@/store/types"
 import { pickFile, pickSample, rememberFile, type PickedVideo } from "./files"
-import { CheckList, FaceTagRow, LinkFields, LinkLookup, ScoreCard, VideoPicker, type FaceRun } from "./parts"
+import { CheckList, FaceTagRow, LinkFields, LinkLookup, ScoreCard, ShopeeLookup, VideoPicker, type FaceRun } from "./parts"
 import { useTiktokLookup } from "./use-tiktok"
+import { isRegisteredLink, useShopeeLookup } from "./use-shopee"
+import { AddCreatorButton, NewCreatorForm, validHandle } from "./new-creator"
 
 const CHECK = /* GraphQL */ `mutation CheckVideo($input: VideoInput!) { checkVideo(input: $input) { id score status fileName } }`
 const BY_HANDLE = /* GraphQL */ `query ByHandle($handle: String!) { affiliateByHandle(handle: $handle) { id handle name tier followers } }`
@@ -58,14 +62,20 @@ export function VideoChecker({ variant, platform, affiliateId, creatorHandle, on
 
   // Link first: the TikTok link (TikTok tab, or the second link in Both) is looked up with oEmbed.
   const lookup = useTiktokLookup(platform === "TIKTOK" ? link : platform === "BOTH" ? tiktokLink : "")
+  // The Shopee link (Shopee tab, or the first link in Both) goes through the link reader when one is set.
+  const shopee = useShopeeLookup(platform === "TIKTOK" ? "" : link)
+  const shopeeVideo = shopee.state === "FOUND" && shopee.reading.kind === "shopee-video" ? shopee.reading : null
+  const [adding, setAdding] = useState<string | null>(null)
   const autoCaption = useRef("")
   const autoWho = useRef<string | null>(null)
+  const readCaption = lookup.state === "FOUND" && lookup.title ? lookup.title : shopeeVideo?.caption ?? ""
   useEffect(() => {
-    if (lookup.state !== "FOUND" || !lookup.title) return
+    if (!readCaption) return
     // Fill the caption unless the person already wrote their own. It stays editable.
-    setCaption((c) => (!c.trim() || c === autoCaption.current ? (autoCaption.current = lookup.title) : c))
-  }, [lookup])
-  const handle = lookup.state === "FOUND" ? lookup.handle : ""
+    setCaption((c) => (!c.trim() || c === autoCaption.current ? (autoCaption.current = readCaption) : c))
+  }, [readCaption])
+  const tiktokHandle = lookup.state === "FOUND" ? lookup.handle : ""
+  const handle = tiktokHandle || shopeeVideo?.creator || ""
   const match = useGql<{ affiliateByHandle: Who | null }>(BY_HANDLE, { handle }, { enabled: !!handle })
   const found = handle && match.data ? match.data.affiliateByHandle : undefined
   useEffect(() => {
@@ -88,8 +98,8 @@ export function VideoChecker({ variant, platform, affiliateId, creatorHandle, on
 
   const live = useMemo(() => runChecks({
     durationSec: picked?.info.durationSec ?? 0, width: picked?.info.width ?? 0, height: picked?.info.height ?? 0,
-    caption, platform, link, tiktokLink: platform === "BOTH" ? tiktokLink : null, commercialToggle: commercial, tiktok: lookup,
-  }, PRODUCTS), [picked, caption, platform, link, tiktokLink, commercial, lookup])
+    caption, platform, link, tiktokLink: platform === "BOTH" ? tiktokLink : null, commercialToggle: commercial, tiktok: lookup, shopee,
+  }, PRODUCTS), [picked, caption, platform, link, tiktokLink, commercial, lookup, shopee])
 
   const read = async (job: Promise<PickedVideo>, sample?: SampleVideo) => {
     setReading(true); setReadError(null)
@@ -109,7 +119,7 @@ export function VideoChecker({ variant, platform, affiliateId, creatorHandle, on
     } finally { setReading(false) }
   }
 
-  const reset = () => { setPicked(null); setCaption(""); setLink(""); setTiktokLink(""); setCommercial(false); setReadError(null); setWho(null); autoCaption.current = ""; autoWho.current = null }
+  const reset = () => { setPicked(null); setCaption(""); setLink(""); setTiktokLink(""); setCommercial(false); setReadError(null); setWho(null); setAdding(null); autoCaption.current = ""; autoWho.current = null }
 
   const submit = async () => {
     if (!picked) return
@@ -141,16 +151,21 @@ export function VideoChecker({ variant, platform, affiliateId, creatorHandle, on
   const matchLine = !handle ? null
     : !match.data ? <small className="muted text-xs">Looking for @{handle} in the affiliate database.</small>
     : found ? <small className="sec text-xs" data-affiliate-match="found">{team ? (who?.id === found.id ? `@${found.handle} is in the affiliate database. Chosen as the creator.` : `@${found.handle} is in the affiliate database.`) : found.id === affiliateId ? "This video is on your account." : `@${found.handle} is in the affiliate database.`}</small>
-    : <small className="sec text-xs" data-affiliate-match="missing">@{handle} is not in the affiliate database yet.</small>
-  const filled = lookup.state === "FOUND" && !!lookup.title && caption === autoCaption.current
+    : <span className="grid gap-1.5 justify-items-start" data-affiliate-match="missing"><small className="sec text-xs">@{handle} is not in the affiliate database yet.</small>
+        {team && !who && adding === null && validHandle(handle) && <AddCreatorButton handle={handle} onClick={() => setAdding(handle)} />}</span>
+  const filled = !!readCaption && caption === autoCaption.current
+  const filledFrom = lookup.state === "FOUND" && lookup.title ? "TikTok" : "Shopee"
   const form = <div className="vf-form">
     <div className="grid gap-2">
       <LinkFields platform={platform} link={link} tiktokLink={tiktokLink} onLink={setLink} onTiktokLink={setTiktokLink} showHints />
-      <LinkLookup platform={platform} link={platform === "BOTH" ? tiktokLink : link} lookup={lookup} match={matchLine} />
+      {platform !== "TIKTOK" && <ShopeeLookup link={link} lookup={shopee} registered={isRegisteredLink(link)} match={!tiktokHandle && shopeeVideo?.creator ? matchLine : undefined} />}
+      <LinkLookup platform={platform} link={platform === "BOTH" ? tiktokLink : link} lookup={lookup} match={tiktokHandle ? matchLine : undefined} />
     </div>
-    {team ? <AffiliatePicker value={who} onChange={(w) => { autoWho.current = null; setWho(w) }} />
+    {team ? (adding !== null
+      ? <NewCreatorForm handle={adding} platform={platform} onCancel={() => setAdding(null)} onDone={(w) => { setAdding(null); autoWho.current = null; setWho(w) }} />
+      : <AffiliatePicker value={who} onChange={(w) => { autoWho.current = null; setWho(w) }} onAdd={setAdding} />)
       : <div className="hcf-field" role="group" aria-labelledby="vf-creator-label"><span id="vf-creator-label">Creator username</span><div className="vf-chosen"><span className="hcf-trunc font-medium">{creatorHandle ? `@${creatorHandle}` : "Your account"}</span></div><small>Your account. The video is checked for you.</small></div>}
-    <Field label="Caption" hint={filled ? "Filled from TikTok. You can still edit it." : team ? "Paste the caption as posted. Hashtags, mention, restricted words and the ad label are read from it." : "Paste your caption as you will post it."}>
+    <Field label="Caption" hint={filled ? `Filled from ${filledFrom}. You can still edit it.` : team ? "Paste the caption as posted. Hashtags, mention, restricted words and the ad label are read from it." : "Paste your caption as you will post it."}>
       <textarea value={caption} onChange={(e) => setCaption(e.target.value)} name="caption" placeholder="Your caption with #himalayaid, the variant hashtag and @himalayaid" />
     </Field>
     <div className="hcf-field" role="group" aria-labelledby="vf-file-label"><span id="vf-file-label">Video file</span><VideoPicker picked={picked} reading={reading} error={readError} compact={!team}
@@ -184,13 +199,16 @@ export function VideoChecker({ variant, platform, affiliateId, creatorHandle, on
 const SEARCH = /* GraphQL */ `query PickAffiliate($search: String) { affiliates(search: $search, pageSize: 6) { total items { id handle name tier followers } } }`
 
 /** Searchable creator picker (team variant). */
-export function AffiliatePicker({ value, onChange }: { value: Who | null; onChange: (w: Who | null) => void }) {
+export function AffiliatePicker({ value, onChange, onAdd }: { value: Who | null; onChange: (w: Who | null) => void; onAdd?: (handle: string) => void }) {
   const [q, setQ] = useState("")
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
   const { data } = useGql<{ affiliates: { total: number; items: Who[] } }>(SEARCH, { search: q.trim() }, { enabled: open, placeholderData: keepPreviousData })
   const items = data?.affiliates.items ?? []
   useEffect(() => setActive(0), [q])
+  // A handle that is not in the database can be added (17 Dec 2026). Offered when no record has exactly that handle.
+  const typed = q.trim().replace(/^@/, "").toLowerCase()
+  const canAdd = !!onAdd && !!data && validHandle(typed) && !items.some((a) => a.handle.toLowerCase() === typed)
 
   if (value) return <Field label="Creator username">
     <div className="vf-chosen">
@@ -201,7 +219,7 @@ export function AffiliatePicker({ value, onChange }: { value: Who | null; onChan
 
   const choose = (w: Who) => { onChange(w); setOpen(false) }
   return <div className="vf-picker">
-    <Field label="Creator username" hint="Filled from the TikTok link when TikTok shares it. Otherwise search the affiliate database by handle, name or city.">
+    <Field label="Creator username" hint="Filled from the link when TikTok or Shopee shares it. Otherwise search by handle, name or city, or add a new creator.">
       <SearchInput label="Search creators" value={q} placeholder="Search handle or name" role="combobox" aria-expanded={open} aria-controls="vf-aff-list" aria-autocomplete="list"
         onChange={(e) => { setQ(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)} onBlur={() => window.setTimeout(() => setOpen(false), 120)}
         onKeyDown={(e) => {
@@ -216,6 +234,9 @@ export function AffiliatePicker({ value, onChange }: { value: Who | null; onChan
         <span className="min-w-0 grid"><span className="hcf-trunc font-medium">@{a.handle}</span><small className="hcf-trunc muted text-xs">{a.name}</small></span>
         <span className="flex items-center gap-2 flex-none"><small className="muted text-xs num">{followers(a.followers ?? 0)}</small><Pill>{TIER_LABEL[a.tier]}</Pill></span>
       </button>) : <div className="vf-picker-empty">{data ? "No creator matches." : "Searching…"}</div>}
+      {canAdd && <button type="button" className="vf-picker-add" data-add-creator={typed} onMouseDown={(e) => e.preventDefault()} onClick={() => { setOpen(false); onAdd!(typed) }}>
+        <span className="hcf-trunc font-medium">Add @{typed} as a new creator</span><small className="muted text-xs flex-none">Not in the database</small>
+      </button>}
     </div>}
   </div>
 }

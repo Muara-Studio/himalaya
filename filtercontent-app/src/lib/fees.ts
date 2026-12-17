@@ -1,12 +1,15 @@
-// Albarsha performance fee (Full Commission model). Thomas, 16 Dec 2026. Proposed.
+// Albarsha performance fee (Full Commission model). Thomas, 16 Dec 2026; rates set 17 Dec 2026. Proposed.
 // The fee is a % of NMV (completed affiliate orders, from the Shopee AMS report), charged to Himalaya.
 // It sits on top of the creator commission, which Shopee or TikTok pays to the creator.
-// Thomas wrote "med and micro". There is no Mid tier, so 15% maps to Micro (open question in keputusan.md).
+// Thomas, 17 Dec 2026: Nano, Micro and Mid 15%; Macro and Mega 10%. Mid (100K to 500K) is our band proposal.
 // Pure functions, tested by src/lib/fees.test.ts (npm test).
 import type { Tier } from "../store/types"
 
+/** Smallest first. Same order as TIERS in format.ts (kept here so node --test needs no app aliases). */
+export const FEE_TIERS: Tier[] = ["NANO", "MICRO", "MID", "MACRO", "MEGA"]
+
 /** Albarsha fee in percent of NMV, per creator tier. */
-export const ALBARSHA_FEE: Record<Tier, number> = { MEGA: 10, MACRO: 10, MICRO: 15, NANO: 18 }
+export const ALBARSHA_FEE: Record<Tier, number> = { MEGA: 10, MACRO: 10, MID: 15, MICRO: 15, NANO: 15 }
 
 export const FEE_BASIS = "% of NMV (completed affiliate orders, from the AMS report)"
 
@@ -29,8 +32,7 @@ export interface TierFee { tier: Tier; creators: number; gmv: number; nmv: numbe
 
 /** Totals and a by-tier breakdown. The by-tier fees add up to the total fee. */
 export function feeSummary(rows: FeeRow[]) {
-  const tiers: Tier[] = ["NANO", "MICRO", "MACRO", "MEGA"]
-  const byTier: TierFee[] = tiers.map((tier) => {
+  const byTier: TierFee[] = FEE_TIERS.map((tier) => {
     const list = rows.filter((r) => r.tier === tier)
     return {
       tier, rate: ALBARSHA_FEE[tier], creators: list.length,

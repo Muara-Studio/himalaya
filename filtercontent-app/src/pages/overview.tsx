@@ -71,7 +71,7 @@ export function OverviewPage() {
         <Panel title="Active affiliates by tier" icon={Users} hint="All records">
           <div className="grid gap-5">
             <StackedBar label="Active affiliates by tier" parts={stats.byTier.map((t) => ({ label: TIER_LABEL[t.key], value: t.count, color: TIER_COLOR[t.key] }))} />
-            <p className="sec text-[13px]">Nano creators bring volume through share links. Micro, Macro and Mega bring reach. The target is 15,000 active affiliates.</p>
+            <p className="sec text-[13px]">Nano creators bring volume through share links. Micro, Mid, Macro and Mega bring reach. The target is 15,000 active affiliates.</p>
             <Link to="/commission" className={buttonClass("outline", "sm") + " justify-self-start"}>See commission tiers</Link>
           </div>
         </Panel>

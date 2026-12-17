@@ -3,6 +3,7 @@
 // Each check has a maximum (weight) and earned points (points). Length, resolution and hashtags can earn part of their points.
 import type { Check, CheckState, FaceTag, Platform, Product, VideoStatus } from "../store/types"
 import { handleFromVideoLink, tiktokVideoLinkKind, type TiktokLookup } from "./tiktok.ts"
+import { shopeeVideoIdFromLink, shopeeVideoLinkKind, type ReaderLookup } from "./link-reader.ts"
 export { LIVE_SYSTEM_NOTE } from "./tiktok.ts"
 
 export const PASS_MARK = 65
@@ -79,14 +80,15 @@ export function normalizeLink(link: string): string {
 
 /** Which links a platform tab accepts. */
 export type LinkPlatform = "SHOPEE" | "TIKTOK"
-const SHOPEE_SHORT = ["shope.ee", "id.shp.ee"]
+const SHOPEE_SHORT = ["shope.ee", "id.shp.ee", "s.shopee.co.id"]
+const SHOPEE_HOSTS = ["shopee.co.id", "sv.shopee.co.id", ...SHOPEE_SHORT]
 const TIKTOK_SHORT = ["vt.tiktok.com", "vm.tiktok.com"]
 export const platformName = (p: Platform) => (p === "SHOPEE" ? "Shopee" : p === "TIKTOK" ? "TikTok" : "Shopee and TikTok")
 
 /** Hints shown in each platform tab of the link and video check. */
 export const PLATFORM_HINTS: Record<Platform, string[]> = {
   SHOPEE: [
-    "Paste your Shopee share link: a shopee.co.id Himalaya product page, or a shope.ee or id.shp.ee short link from the product table.",
+    "Paste the Shopee Video share link (id.shp.ee, shope.ee, s.shopee.co.id or sv.shopee.co.id/share-video/...), or a shopee.co.id Himalaya product page.",
     "Share links bring 70% of Himalaya's Shopee affiliate sales today.",
     "Nano creators need Affiliate Center access to request samples through Seller Center.",
   ],
@@ -109,7 +111,7 @@ export function matchProductLink(link: string, products: Product[], only?: LinkP
   const clean = normalizeLink(link)
   if (!clean) return { ok: false, reason: only ? `No ${platformName(only)} link was added.` : "No link was added." }
   const host = clean.split("/")[0]
-  const isShopeeHost = host === "shopee.co.id" || SHOPEE_SHORT.includes(host)
+  const isShopeeHost = SHOPEE_HOSTS.includes(host)
   const isTiktokHost = host.endsWith("tiktok.com")
   if (only === "SHOPEE" && isTiktokHost) return { ok: false, reason: "This is a TikTok link. The Shopee tab needs a Shopee link." }
   if (only === "TIKTOK" && isShopeeHost) return { ok: false, reason: "This is a Shopee link. The TikTok tab needs a TikTok link." }
@@ -184,16 +186,29 @@ export function checkResolution(width: number, height: number): Check {
 }
 
 export const TIKTOK_CONFIRMED = "Yellow-cart product is confirmed from the TikTok Shop affiliate report in the live system."
+export const SHOPEE_CONFIRMED = "The Himalaya product tag is confirmed from the AMS report in the live system."
 
 /**
  * A link check. Registered product links pass as before. On TikTok, the creator's own video link also passes:
  * tiktok.com/@user/video/<id> or a vt.tiktok.com / vm.tiktok.com short link, confirmed by oEmbed (`tiktok`).
  * A well-formed full video link passes without oEmbed too, with "video not confirmed".
  */
-export function checkLink(link: string, products: Product[], only?: LinkPlatform, weight: number = WEIGHTS.link, tiktok?: TiktokLookup | null): Check {
+export function checkLink(link: string, products: Product[], only?: LinkPlatform, weight: number = WEIGHTS.link, tiktok?: TiktokLookup | null, shopee?: ReaderLookup | null): Check {
   const match = matchProductLink(link, products, only)
   const base = { key: only ? `link.${only.toLowerCase()}` : "link", label: only ? `${platformName(only)} link` : "Himalaya product link", required: true, weight, source: SOURCES.link }
   if (match.ok) return allOrNothing(true, { ...base, detail: match.detail })
+  // Shopee Video share links (17 Dec 2026): a short link or sv.shopee.co.id/share-video/<id>. The product tag comes from AMS.
+  const sv = only === "TIKTOK" ? null : shopeeVideoLinkKind(link)
+  if (sv) {
+    const reading = shopee?.state === "FOUND" ? shopee.reading : null
+    if (reading?.kind === "shopee-product") {
+      const product = matchProductLink(reading.finalUrl, products, "SHOPEE")
+      return allOrNothing(product.ok, { ...base, detail: product.ok ? `${product.detail} Read from the short link.` : product.reason })
+    }
+    const id = sv === "VIDEO" ? shopeeVideoIdFromLink(link) : reading?.videoId ?? null
+    const by = reading?.creator ? ` by @${reading.creator}` : ""
+    return allOrNothing(true, { ...base, detail: `Shopee Video link${by}${id ? ` (video ${id})` : ""}. ${SHOPEE_CONFIRMED}` })
+  }
   const kind = only === "SHOPEE" ? null : tiktokVideoLinkKind(link)
   if (kind) {
     const state = tiktok?.state ?? "IDLE"
@@ -217,17 +232,17 @@ export function checkLink(link: string, products: Product[], only?: LinkPlatform
  * No platform: one check that accepts either platform (seed data and old callers).
  * `tiktok` is the oEmbed answer for the TikTok link (TikTok tab link, or the second link in Both).
  */
-export function checkLinks(platform: Platform | undefined, links: { link: string; tiktokLink?: string | null }, products: Product[], tiktok?: TiktokLookup | null): Check[] {
+export function checkLinks(platform: Platform | undefined, links: { link: string; tiktokLink?: string | null }, products: Product[], tiktok?: TiktokLookup | null, shopee?: ReaderLookup | null): Check[] {
   if (platform === "BOTH") return [
-    checkLink(links.link, products, "SHOPEE", WEIGHTS.link / 2),
+    checkLink(links.link, products, "SHOPEE", WEIGHTS.link / 2, null, shopee),
     checkLink(links.tiktokLink ?? "", products, "TIKTOK", WEIGHTS.link / 2, tiktok),
   ]
   if (platform === "SHOPEE" || platform === "TIKTOK") {
     // A TikTok tab may receive its link in either field.
     const link = platform === "TIKTOK" && !links.link.trim() && links.tiktokLink ? links.tiktokLink : links.link
-    return [checkLink(link, products, platform, WEIGHTS.link, tiktok)]
+    return [checkLink(link, products, platform, WEIGHTS.link, tiktok, shopee)]
   }
-  return [checkLink(links.link, products, undefined, WEIGHTS.link, tiktok)]
+  return [checkLink(links.link, products, undefined, WEIGHTS.link, tiktok, shopee)]
 }
 
 /** Hashtags: #himalayaid earns 8 of 12, the variant hashtag the other 4. The detail names what is missing. */
@@ -284,6 +299,13 @@ export interface VideoCheckInput {
   commercialToggle: boolean
   /** The oEmbed answer for the TikTok link, if it was looked up. */
   tiktok?: TiktokLookup | null
+  /** The link reader's answer for the Shopee link, if a reader is set. */
+  shopee?: ReaderLookup | null
+  /**
+   * Bulk check without a file (17 Dec 2026): length and resolution wait for the file. A given durationSec still scores
+   * the length. Leave it out (or true) for a real file.
+   */
+  fileAttached?: boolean
 }
 
 export interface VideoCheckResult {
@@ -294,8 +316,16 @@ export interface VideoCheckResult {
   platform: Platform | null
 }
 
-/** Earned points over the maximum, as a percentage. */
+/** A file check that cannot run yet (bulk rows without a file). Not scored until the file is attached. */
+export const WAITING_DETAIL = "Waiting for the file."
+export function waitingCheck(c: Check, detail: string = WAITING_DETAIL): Check {
+  return { ...c, state: "WAITING", pass: false, points: 0, detail }
+}
+export const isWaiting = (c: Check) => c.state === "WAITING"
+
+/** Earned points over the maximum, as a percentage. Checks still waiting for the file are left out until it is attached. */
 export function scoreOf(checks: Check[]): number {
+  checks = checks.filter((c) => !isWaiting(c))
   const total = checks.reduce((sum, c) => sum + c.weight, 0)
   const got = checks.reduce((sum, c) => sum + Math.min(c.points, c.weight), 0)
   return total ? Math.round((got / total) * 100) : 0
@@ -308,6 +338,8 @@ export function scoreOf(checks: Check[]): number {
 export function statusOf(checks: Check[], score: number): VideoStatus {
   if (checks.some((c) => c.required && isFail(c))) return "NOT_USED"
   if (checks.some((c) => c.key === "words" && !c.pass)) return "NEEDS_REVIEW"
+  // A row checked without its file cannot pass yet. A person attaches the file to finish the checks.
+  if (checks.some(isWaiting)) return "NEEDS_REVIEW"
   return score >= PASS_MARK ? "PASSED" : "NEEDS_REVIEW"
 }
 
@@ -316,12 +348,15 @@ export function runChecks(input: VideoCheckInput, products: Product[]): VideoChe
   const primary = input.platform === "TIKTOK" && !input.link.trim() && input.tiktokLink ? input.tiktokLink : input.link
   const match = matchProductLink(primary, products, only)
   const second = input.platform === "BOTH" ? matchProductLink(input.tiktokLink ?? "", products, "TIKTOK") : null
-  const product = match.ok ? match.product : second?.ok ? second.product : null
+  const read = input.shopee?.state === "FOUND" && input.shopee.reading.kind === "shopee-product" ? matchProductLink(input.shopee.reading.finalUrl, products, "SHOPEE") : null
+  const product = match.ok ? match.product : second?.ok ? second.product : read?.ok ? read.product : null
+  const noFile = input.fileAttached === false
+  const hasLength = Number.isFinite(input.durationSec) && input.durationSec > 0
   const checks = [
-    checkDuration(input.durationSec),
-    checkVertical(input.width, input.height),
-    checkResolution(input.width, input.height),
-    ...checkLinks(input.platform, input, products, input.tiktok),
+    noFile && !hasLength ? waitingCheck(checkDuration(0), "Waiting for the file. Add duration_sec or attach the file.") : checkDuration(input.durationSec),
+    noFile ? waitingCheck(checkVertical(0, 0)) : checkVertical(input.width, input.height),
+    noFile ? waitingCheck(checkResolution(0, 0)) : checkResolution(input.width, input.height),
+    ...checkLinks(input.platform, input, products, input.tiktok, input.shopee),
     checkHashtags(input.caption, product, products),
     checkMention(input.caption),
     checkRestrictedWords(input.caption),

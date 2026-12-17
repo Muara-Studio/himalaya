@@ -37,7 +37,8 @@ type Product = { id: string; name: string; short: string; bundle: boolean; shope
 const LADDER: { tier: Tier; min: number; rate: string; current: boolean }[] = [
   { tier: "NANO", min: 0, rate: "7% single, 10% bundle", current: true },
   { tier: "MICRO", min: 10_000, rate: "15%", current: false },
-  { tier: "MACRO", min: 100_000, rate: "20%", current: false },
+  { tier: "MID", min: 100_000, rate: "20%", current: false },
+  { tier: "MACRO", min: 500_000, rate: "20%", current: false },
   { tier: "MEGA", min: 1_000_000, rate: "25%", current: false },
 ]
 

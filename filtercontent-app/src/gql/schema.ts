@@ -3,7 +3,7 @@ import { buildSchema } from "graphql"
 
 export const typeDefs = /* GraphQL */ `
   enum Platform { SHOPEE TIKTOK BOTH }
-  enum Tier { NANO MICRO MACRO MEGA }
+  enum Tier { NANO MICRO MID MACRO MEGA }
   enum AffiliateStatus { WAITING APPROVED ACTIVE REJECTED }
   enum VideoStatus { PASSED NEEDS_REVIEW NOT_USED }
   enum SampleRoute { SELLER_CENTER MANUAL }
@@ -11,8 +11,8 @@ export const typeDefs = /* GraphQL */ `
   enum Decision { APPROVE REJECT }
   enum Role { TEAM DESHA CREATOR }
   enum Face { FACE FACELESS }
-  "PASS: full points. PARTIAL: some points. FAIL: no points (a failed required check means Not used)."
-  enum CheckState { PASS PARTIAL FAIL }
+  "PASS: full points. PARTIAL: some points. FAIL: no points (a failed required check means Not used). WAITING: needs the file (bulk check, 17 Dec)."
+  enum CheckState { PASS PARTIAL FAIL WAITING }
   "FOUND: oEmbed gave the creator. LIMITED: TikTok answered without the creator or caption. FAILED: TikTok could not be reached."
   enum TiktokState { FOUND LIMITED FAILED }
   "Claimed: owns the creator. Conflict: another agency claimed earlier. Released: let go by a decision. Expired: no video and no sale in the 14-day lock."
@@ -118,7 +118,7 @@ export const typeDefs = /* GraphQL */ `
     passesChecks: Boolean!
     samplesSent: Int!
     lastSaleDate: String
-    "Percent. Nano is the current 7%; Micro, Macro and Mega are Proposed."
+    "Percent. Nano is the current 7%; Micro, Mid, Macro and Mega are Proposed."
     commissionRate: Float!
     "Rupiah, last 30 days. Sample data."
     gmv: Float!
@@ -128,6 +128,8 @@ export const typeDefs = /* GraphQL */ `
     decisionReason: String
     decidedBy: String
     decidedAt: String
+    "How the record came in: Added from content check for a creator added from a video check. Null for list uploads."
+    source: String
     videos: [Video!]!
     sampleRequests: [SampleRequest!]!
     activity: [Activity!]!
@@ -150,6 +152,8 @@ export const typeDefs = /* GraphQL */ `
     month: String
     "Only rows that fail at least one automatic check (true) or pass all (false)."
     failsChecks: Boolean
+    "Only rows with this source, for example Added from content check."
+    source: String
   }
 
   type Submission {
@@ -290,6 +294,8 @@ export const typeDefs = /* GraphQL */ `
     affiliates(filter: AffiliateFilter, search: String, page: Int = 1, pageSize: Int = 25): AffiliatePage!
     affiliate(id: ID!): Affiliate
     affiliateByHandle(handle: String!): Affiliate
+    "Records for many handles at once (bulk check). Handles without a record are left out."
+    affiliatesByHandles(handles: [String!]!): [Affiliate!]!
     submission(month: String!): Submission!
     "Months that have a list, newest first."
     months: [String!]!
@@ -335,9 +341,31 @@ export const typeDefs = /* GraphQL */ `
     link: String!
     tiktokLink: String
     commercialToggle: Boolean = false
+    "False for a bulk row without a file: length (unless durationSec is above 0), vertical and resolution wait for the file."
+    fileAttached: Boolean = true
     faceTag: FaceTagInput
     "The oEmbed answer for the TikTok link, if it was looked up. Used by the TikTok link check."
     tiktokVideo: TiktokVideoInput
+  }
+
+  "A creator who is not in the database yet, added from a video check (17 Dec 2026). Status WAITING."
+  input NewCreatorInput {
+    handle: String!
+    platform: Platform!
+    "Optional. Sets the tier. Left out: Nano, followers not verified."
+    followers: Int
+    "Desha 17, Agency B (sample), Agency C (sample) or No agency."
+    agency: String
+  }
+
+  "The file for a video that was checked without one (bulk check). The file checks run again."
+  input VideoFileInput {
+    fileName: String!
+    durationSec: Float!
+    width: Int!
+    height: Int!
+    frames: [String!] = []
+    faceTag: FaceTagInput
   }
 
   input FaceTagInput {
@@ -359,6 +387,14 @@ export const typeDefs = /* GraphQL */ `
     decideAffiliates(ids: [ID!]!, decision: Decision!, reason: String): [Affiliate!]!
     "Runs the video checks and stores the video."
     checkVideo(input: VideoInput!): Video!
+    "Bulk check (17 Dec 2026): runs the checks for every row and stores each video. One activity entry."
+    checkVideos(inputs: [VideoInput!]!): [Video!]!
+    "Attaches the file to a video checked without one, and runs the checks again."
+    attachVideoFile(id: ID!, file: VideoFileInput!): Video!
+    "Adds a creator who is not in the database, from a video check. Status WAITING, source Added from content check. An existing handle is returned as it is."
+    addCreator(input: NewCreatorInput!): Affiliate!
+    "addCreator for many rows (bulk check), confirmed once. One activity entry."
+    addCreators(inputs: [NewCreatorInput!]!): [Affiliate!]!
     "Reviewer checklist and, optionally, a final decision (PASSED or NOT_USED)."
     reviewVideo(id: ID!, checklist: ChecklistInput, decision: VideoStatus): Video!
     requestSample(affiliateId: ID!, skus: [String!]!): SampleRequest!

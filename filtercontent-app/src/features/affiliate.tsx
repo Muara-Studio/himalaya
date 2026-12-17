@@ -82,6 +82,7 @@ export function AffiliateDrawer({ id, onClose, onReject }: { id: string | null; 
           ["Tier", `${TIER_LABEL[a.tier]}, ${TIER_RANGE[a.tier].replace(/^U/, "u").replace(/^O/, "o")} followers`],
           ["Commission", <span className="inline-flex items-center gap-2"><span className="num">{a.commissionRate}%</span>{a.tier === "NANO" ? <span className="muted text-xs">Current, 10% for a bundle</span> : <Proposed />}</span>],
           ["Agency", a.agency],
+          ...(a.source ? [["Source", a.source] as [string, string]] : []),
           ["City", a.city || "Not given"],
           ["Listed in", monthLabel(a.submittedMonth)],
           ["GMV, 30 days", a.status === "ACTIVE" ? <span className="num">{rupiah(a.gmv)} from {num(a.orders)} orders</span> : "No sales yet"],

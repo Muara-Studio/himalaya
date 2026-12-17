@@ -16,6 +16,8 @@ cd .. && python3 -m http.server 3048 --bind 127.0.0.1   # serves himalaya-revamp
 node tools/check.mjs  http://127.0.0.1:3048/filtercontent/ <outDir> [routes...]   # screenshots 1440 + 390, console errors, clipped text, em dashes, sideways scroll
 node tools/check-flows.mjs http://127.0.0.1:3048/filtercontent/ <outDir>           # tour, drawer, CSV, bulk approve, reject, Desha 17 upload, reset
 node tools/check-claims.mjs http://127.0.0.1:3048/filtercontent/ <outDir>          # claim conflict and resolve, evidence upload, QR and agency view, expired, fee totals
+node tools/check-bulk.mjs http://127.0.0.1:3048/filtercontent/ <outDir> [readerUrl] # Shopee Video link, new creator, bulk check, attach file, CSV (17 Dec)
+node tools/proof-shots.mjs http://127.0.0.1:3048/filtercontent/ <outDir> <video> [readerUrl]  # deck proof screenshots, 1440 x 900
 ```
 Add `?tour=off` to a hash URL (`#/videos?tour=off`) to stop the first-visit tour, or set `localStorage["hcf:tour-seen"]`.
 
@@ -54,11 +56,17 @@ src/
   lib/image.ts          downscaleImage(): evidence screenshot to a small JPEG dataURL
   lib/format.ts         numbers, Rupiah, dates, labels
   lib/csv.ts            downloadCsv(), parseCsv()
+  lib/bulk.ts           bulk check rows: parseBulk(), checkBulkRow() (no file: WAITING checks), failedLabels(), exampleRows(); tests in bulk.test.ts
+  lib/link-reader.ts    link reader client: readerUrl() (Settings or VITE_LINK_READER_URL), readLink(), parseReading(), Shopee Video link kinds; tests in link-reader.test.ts
+features/video/bulk.tsx         "Bulk check" panel (#/videos?mode=bulk)
+features/video/new-creator.tsx  "Add @handle as a new creator" inline form
+features/video/use-shopee.ts    link reader lookup for Shopee Video links
   pages/                one file per route (stubs marked STUB at the top)
 public/fonts            Inter (OFL)
 public/models           MediaPipe vision wasm + loader (from @mediapipe/tasks-vision 1.4.0) and blaze_face_short_range.tflite, about 15.3 MB
 public/samples          sample-10s.mp4 (1080x1920), sample-30s.mp4 (1080x1920), sample-75s.mp4 (1920x1080)
-tools/                  make-samples.sh, check.mjs, check-flows.mjs
+tools/                  make-samples.sh, check*.mjs, proof-shots.mjs
+tools/link-reader/      Cloudflare Worker (not deployed), parse.js + tests, local.mjs, README with deploy steps
 ```
 
 ## Add or build a page
@@ -99,6 +107,7 @@ Read search params with `useSearch({ strict: false }) as Record<string, string |
 
 ## GraphQL
 - Schema: `src/gql/schema.ts`. Queries: `stats`, `affiliates(filter, search, page, pageSize)`, `affiliate(id)`, `affiliateByHandle(handle)`, `submission(month)`, `months`, `videos(status, platform, affiliateId)`, `video(id)`, `sampleRequests(status, affiliateId)`, `products`, `activity(limit, targetId)`. Mutations: `submitList`, `decideAffiliates`, `checkVideo`, `reviewVideo`, `requestSample`, `updateSample`, `signUpCreator`, `resetDemo`.
+- 17 Dec: query `affiliatesByHandles(handles)`; mutations `checkVideos(inputs)`, `attachVideoFile(id, file)`, `addCreator(input)`, `addCreators(inputs)`. `VideoInput.fileAttached: false` makes file checks WAITING. `Affiliate.source` and `AffiliateFilter.source` ("Added from content check"). Tier enum has MID.
 - Claims (16 Dec): queries `claims(status, agency, handle)`, `claim(id)`, `agencies`, `agency(slug)`; mutations `claimCreator(handle, agency, targetedCampaign, profileUrl, evidence)`, `resolveClaim(id, decision: KEEP_FIRST | TRANSFER | RELEASE, note)`, `addClaimEvidence(id, kind, fileName, dataUrl)`, `markTargetedCampaign(id)`. `sweepClaims()` runs before claim reads: it records the first video or sale inside the lock and expires Claimed claims after 14 days without one (logged). `Affiliate.claimedBy` and the duplicate check come from `rivalClaim()` over the claims table; `Affiliate.nmv` is NMV. `submitList` registers a claim per row.
 - `gql<T>(query, variables)` runs an operation and returns plain JSON. It throws `GqlError` with the first message.
 - `useGql<T>(query, variables, options)` is a TanStack Query `useQuery`. `useGqlMutation<T, V>(mutation)` is a `useMutation`; on success it invalidates every query, so all screens update.

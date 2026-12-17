@@ -1,4 +1,4 @@
-// #/commission: the tier table (Nano current, Micro, Macro and Mega Proposed), full commission with no paid posts,
+// #/commission: the tier table (Nano current, Micro, Mid, Macro and Mega Proposed), full commission with no paid posts,
 // upgrade candidates with an "Upgrade tier" action (upgradeTier mutation, logged), and who pays the commission.
 import { useState } from "react"
 import { ArrowRight, Info, Percent, Trending, Users } from "@/components/icons"
@@ -11,7 +11,7 @@ import { ALBARSHA_FEE, FEE_BASIS } from "@/lib/fees"
 import { useGql, useGqlMutation } from "@/gql/client"
 import { AFFILIATE_FIELDS } from "@/gql/fragments"
 import type { Affiliate, Tier } from "@/gql/types"
-import { followers as fmtFollowers, num, rupiah, TIER_COLOR, TIER_LABEL, TIER_RANGE } from "@/lib/format"
+import { followers as fmtFollowers, num, rupiah, TIER_COLOR, TIER_LABEL, TIER_RANGE, TIERS } from "@/lib/format"
 
 const QUERY = /* GraphQL */ `
   query Commission {
@@ -22,14 +22,13 @@ const QUERY = /* GraphQL */ `
 `
 const UPGRADE = /* GraphQL */ `mutation Upgrade($affiliateId: ID!, $tier: Tier!, $reason: String) { upgradeTier(affiliateId: $affiliateId, tier: $tier, reason: $reason) { id tier commissionRate } }`
 
-const TIERS: Tier[] = ["NANO", "MICRO", "MACRO", "MEGA"]
-const RATE: Record<Tier, string> = { NANO: "7% single SKU, 10% bundle", MICRO: "15%", MACRO: "20%", MEGA: "25%" }
-const ROUTE: Record<Tier, string> = { NANO: "Shopee Seller Center", MICRO: "Manual shipment", MACRO: "Manual shipment", MEGA: "Manual shipment" }
+const RATE: Record<Tier, string> = { NANO: "7% single SKU, 10% bundle", MICRO: "15%", MID: "20%", MACRO: "20%", MEGA: "25%" }
+const ROUTE: Record<Tier, string> = { NANO: "Shopee Seller Center", MICRO: "Manual shipment", MID: "Manual shipment", MACRO: "Manual shipment", MEGA: "Manual shipment" }
 /** Follower count where the next tier starts. */
-const NEXT_AT: Partial<Record<Tier, number>> = { NANO: 10_000, MICRO: 100_000, MACRO: 1_000_000 }
+const NEXT_AT: Partial<Record<Tier, number>> = { NANO: 10_000, MICRO: 100_000, MID: 500_000, MACRO: 1_000_000 }
 /** Demo rules for a candidate: 80% of the next threshold, or 30-day GMV at this bar. Stated on the screen. */
 const NEAR = 0.8
-const SALES_BAR: Partial<Record<Tier, number>> = { NANO: 2_500_000, MICRO: 10_000_000, MACRO: 25_000_000 }
+const SALES_BAR: Partial<Record<Tier, number>> = { NANO: 2_500_000, MICRO: 10_000_000, MID: 18_000_000, MACRO: 25_000_000 }
 
 type Candidate = Affiliate & { next: Tier; near: boolean; strong: boolean }
 type Show = "ALL" | "FOLLOWERS" | "SALES"
@@ -108,7 +107,7 @@ export function CommissionPage() {
           <p className="text-[13px]">Albarsha's fee is charged to Himalaya on affiliate sales. It is separate from the creator commission, which Shopee or TikTok pays to the creator.</p>
           <p className="sec text-[13px]">Fee basis: {FEE_BASIS}. NMV counts completed orders only, after cancellations and returns. GMV counts orders when they are created.</p>
         </div>
-        <Table label="Albarsha performance fee by tier" rowKey={(t) => t} rows={["MEGA", "MACRO", "MICRO", "NANO"] as Tier[]} columns={[
+        <Table label="Albarsha performance fee by tier" rowKey={(t) => t} rows={[...TIERS].reverse()} columns={[
           { key: "tier", label: "Tier", cell: (t) => <span className="inline-flex items-center gap-2 font-medium"><i className="w-2 h-2 rounded-full" style={{ background: TIER_COLOR[t] }} aria-hidden />{TIER_LABEL[t]}</span> },
           { key: "fee", label: "Albarsha fee", cell: (t) => <span className="font-medium whitespace-nowrap"><span className="num">{ALBARSHA_FEE[t]}%</span> <span className="sec font-normal max-md:hidden">of NMV</span></span> },
           { key: "paid", label: "Paid by", hide: "phone", cell: () => <span className="whitespace-nowrap">Himalaya, to Albarsha</span> },
@@ -118,7 +117,7 @@ export function CommissionPage() {
       </Panel>
 
       <Panel title="Upgrade candidates" icon={Trending} pad={false} count={num(candidates.length)}
-        hint={`Near the next tier: ${NEAR * 100}% of its follower count. Strong sales: 30-day GMV at ${rupiah(SALES_BAR.NANO!)} (Nano), ${rupiah(SALES_BAR.MICRO!)} (Micro), ${rupiah(SALES_BAR.MACRO!)} (Macro).`}>
+        hint={`Near the next tier: ${NEAR * 100}% of its follower count. Strong sales: 30-day GMV at ${rupiah(SALES_BAR.NANO!)} (Nano), ${rupiah(SALES_BAR.MICRO!)} (Micro), ${rupiah(SALES_BAR.MID!)} (Mid), ${rupiah(SALES_BAR.MACRO!)} (Macro).`}>
         <div className="p-3 border-b border-line overflow-x-auto">
           <Tabs label="Show" value={show} onChange={setShow} options={[
             { value: "ALL", label: "All", count: candidates.length },

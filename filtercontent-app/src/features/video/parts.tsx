@@ -5,6 +5,8 @@ import { CircleCheck, CircleDashed, CircleHalf, CircleX, FaceScan, Loader, Offli
 import { Button, Field, Input, Notice, Pill, Tabs, type Tone } from "@/components/ui"
 import { FACE_SAMPLE_FRAMES, faceTagDetail, findRestrictedWords, isFail, PASS_MARK, PLATFORM_HINTS, SOURCES } from "@/lib/checks"
 import { LIVE_SYSTEM_NOTE, playerUrl, tiktokVideoLinkKind, videoIdFromLink, type TiktokLookup } from "@/lib/tiktok"
+import { lengthNote, READER_OFF_NOTE, shopeeVideoIdFromLink, shopeeVideoLinkKind, type ReaderLookup } from "@/lib/link-reader"
+import { num } from "@/lib/format"
 import type { FaceTag } from "@/store/types"
 import { sampleVideos, type SampleVideo } from "@/lib/samples"
 import { VIDEO_STATUS_LABEL } from "@/lib/format"
@@ -32,6 +34,7 @@ export function statusReason(status: VideoStatus, checks: Check[]) {
     return `Not used. Failed: ${failed.join(", ")}. Length and link are required.`
   }
   if (status === "NEEDS_REVIEW" && checks.some((c) => c.key === "words" && !c.pass)) return "A restricted word holds the video for a person to review."
+  if (status === "NEEDS_REVIEW" && checks.some((c) => c.state === "WAITING")) return "Waiting for the file. Attach it to finish the length, vertical and resolution checks. The score counts the link and caption checks so far."
   if (status === "NEEDS_REVIEW") return `Under the ${PASS_MARK}% pass mark. A person reviews it.`
   return `At or over the ${PASS_MARK}% pass mark, and the length and link checks are met.`
 }
@@ -62,7 +65,7 @@ const stateOf = (c: Check) => c.state ?? (c.pass ? "PASS" : "FAIL")
 export function CheckList({ checks, caption, pendingFile, label = "Checks", children }: { checks: Check[]; caption?: string; pendingFile?: boolean; label?: string; children?: ReactNode }) {
   return <ul className="vf-checks" aria-label={label}>
     {checks.map((c) => {
-      const wait = pendingFile && FILE_KEYS.has(c.key)
+      const wait = (pendingFile && FILE_KEYS.has(c.key)) || c.state === "WAITING"
       const st = stateOf(c)
       const state = wait ? "is-wait" : st === "PASS" ? "is-pass" : st === "PARTIAL" ? "is-partial" : "is-fail"
       const swaps = c.key === "words" && !c.pass && caption ? findRestrictedWords(caption) : []
@@ -72,7 +75,7 @@ export function CheckList({ checks, caption, pendingFile, label = "Checks", chil
           <strong>{c.label}</strong>
           {swaps.length ? <ul className="vf-swaps" aria-label="Safer words">
             {swaps.map((s) => <li key={s.word}><s>{s.word}</s><span className="muted">try</span><b>{s.suggestion}</b></li>)}
-          </ul> : <p>{wait ? "Pick a video to read this from the file." : c.detail}</p>}
+          </ul> : <p>{wait ? (c.state === "WAITING" ? c.detail : "Pick a video to read this from the file.") : c.detail}</p>}
         </div>
         <div className="vf-check-side">
           <Pill tone={c.source === SOURCES.reviewer ? "info" : "neutral"}>{c.source}</Pill>
@@ -113,8 +116,42 @@ function TiktokPlayer({ videoId }: { videoId: string }) {
 }
 
 /** Under the link field: what TikTok said about the video, or why the caption stays manual. */
+/**
+ * Under the Shopee link field (17 Dec 2026): what the link reader read from a Shopee Video link, or why the caption stays
+ * manual. Shopee sends no CORS headers, so without a reader the browser cannot read the link.
+ */
+export function ShopeeLookup({ link, lookup, match, registered }: { link: string; lookup: ReaderLookup; match?: ReactNode; registered?: boolean }) {
+  if (!link.trim()) return null
+  const kind = shopeeVideoLinkKind(link)
+  if (!kind) return <p className="vf-lookup-note">A Shopee product link carries no caption. Paste the caption yourself.</p>
+  if (registered) return <p className="vf-lookup-note">Registered product link from the product table. Paste the caption yourself.</p>
+  const pastedId = kind === "VIDEO" ? shopeeVideoIdFromLink(link) : null
+  const idLine = (id: string | null) => id ? <p className="vf-lookup-note" data-shopee-video-id={id}>Shopee Video {id}</p> : null
+  if (lookup.state === "LOADING") return <p className="vf-lookup-note" data-shopee-lookup="loading"><Loader size={16} className="vf-spin" aria-hidden />Reading the caption and creator from Shopee.</p>
+  if (lookup.state !== "FOUND") return <div className="grid gap-2" data-shopee-lookup={lookup.state === "FAILED" ? "failed" : "off"}>
+    <p className="vf-lookup-note is-warn"><Offline size={16} aria-hidden />{READER_OFF_NOTE}</p>
+    {lookup.state === "FAILED" && <p className="vf-lookup-note muted">Link reader: {lookup.reason}</p>}
+    {idLine(pastedId)}
+  </div>
+  const r = lookup.reading
+  if (r.kind === "shopee-product") return <div className="grid gap-1" data-shopee-lookup="product">
+    <p className="vf-lookup-note"><Store size={16} aria-hidden />The short link opens a Shopee product page. The product check reads it.</p>
+    <p className="vf-lookup-note muted hcf-trunc" title={r.finalUrl}>{r.finalUrl}</p>
+  </div>
+  return <div className="vf-lookup" data-shopee-lookup="found">
+    {r.thumbnail ? <img src={r.thumbnail} alt="Video cover from Shopee" referrerPolicy="no-referrer" loading="lazy" /> : <span className="vf-lookup-thumb"><Store size={20} aria-hidden /></span>}
+    <div className="grid gap-1 min-w-0">
+      <span className="flex flex-wrap items-center gap-2"><Pill tone="brand">Caption and creator from Shopee</Pill></span>
+      {r.creator && <span className="hcf-trunc font-medium" title={`@${r.creator}`}>@{r.creator}</span>}
+      {r.durationSec !== null && <small className="sec text-xs" data-shopee-length={r.durationSec}>{lengthNote(r.durationSec)}</small>}
+      {(r.videoId || r.likes !== null) && <small className="muted text-xs">{[r.videoId ? `Shopee Video ${r.videoId}` : "", r.likes !== null ? `${num(r.likes)} likes` : ""].filter(Boolean).join(", ")}</small>}
+      {match}
+    </div>
+  </div>
+}
+
 export function LinkLookup({ platform, link, lookup, match }: { platform: Platform; link: string; lookup: TiktokLookup; match?: ReactNode }) {
-  if (platform === "SHOPEE") return <p className="vf-lookup-note">Shopee has no public link preview, so paste the caption yourself.</p>
+  if (platform === "SHOPEE") return null
   if (lookup.state === "IDLE") return null
   if (lookup.state === "LOADING") return <p className="vf-lookup-note" data-lookup="loading"><Loader size={16} className="vf-spin" aria-hidden />Reading the caption and creator from TikTok.</p>
   if (lookup.state === "FAILED" || lookup.state === "LIMITED") {
@@ -196,7 +233,7 @@ export function LinkFields({ platform, link, tiktokLink, onLink, onTiktokLink, s
     <div className={"vf-links" + (platform === "BOTH" ? " is-both" : "")}>
       {platform === "TIKTOK" && <Field label="TikTok Shop link" hint="Your TikTok video link with the yellow cart, or a TikTok Shop product link."><Input value={link} onChange={(e) => onLink(e.target.value)} placeholder="https://www.tiktok.com/@you/video/..." inputMode="url" name="tiktok-link" /></Field>}
       {platform === "BOTH" && <Field label="TikTok Shop link" hint="Your TikTok video link with the yellow cart, or a TikTok Shop product link."><Input value={tiktokLink} onChange={(e) => onTiktokLink(e.target.value)} placeholder="https://www.tiktok.com/@you/video/..." inputMode="url" name="tiktok-link" /></Field>}
-      {platform !== "TIKTOK" && <Field label="Shopee Shop link" hint={platform === "BOTH" ? "Shopee share link to the Himalaya product." : undefined}><Input value={link} onChange={(e) => onLink(e.target.value)} placeholder="https://id.shp.ee/..." inputMode="url" name="shopee-link" /></Field>}
+      {platform !== "TIKTOK" && <Field label="Shopee Video or product link" hint={platform === "BOTH" ? "Shopee Video share link, or the Himalaya product link." : undefined}><Input value={link} onChange={(e) => onLink(e.target.value)} placeholder="https://id.shp.ee/..." inputMode="url" name="shopee-link" /></Field>}
     </div>
     {showHints && <ul className="vf-hints">{PLATFORM_HINTS[platform].map((h) => <li key={h}>{h}</li>)}</ul>}
   </div>

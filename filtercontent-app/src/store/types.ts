@@ -1,7 +1,7 @@
 // Shapes kept in the local store. GraphQL types in src/gql/schema.ts mirror these.
 
 export type Platform = "SHOPEE" | "TIKTOK" | "BOTH"
-export type Tier = "NANO" | "MICRO" | "MACRO" | "MEGA"
+export type Tier = "NANO" | "MICRO" | "MID" | "MACRO" | "MEGA"
 export type AffiliateStatus = "WAITING" | "APPROVED" | "ACTIVE" | "REJECTED"
 export type VideoStatus = "PASSED" | "NEEDS_REVIEW" | "NOT_USED"
 export type SampleRoute = "SELLER_CENTER" | "MANUAL"
@@ -32,6 +32,8 @@ export interface Affiliate {
   decisionReason: string | null
   decidedBy: string | null
   decidedAt: string | null
+  /** How the record came in. "Added from content check" for a creator added from #/videos (17 Dec 2026). Missing for list uploads and the seed. */
+  source?: string | null
 }
 
 export interface Product {
@@ -47,8 +49,8 @@ export interface Product {
   registeredLinks: string[] // short links registered in the product table
 }
 
-/** PASS: full points. PARTIAL: some points (shown amber). FAIL: no points; a failed required check means Not used. */
-export type CheckState = "PASS" | "PARTIAL" | "FAIL"
+/** PASS: full points. PARTIAL: some points (shown amber). FAIL: no points; a failed required check means Not used. WAITING: needs the file (bulk check). */
+export type CheckState = "PASS" | "PARTIAL" | "FAIL" | "WAITING"
 
 export interface Check {
   key: string

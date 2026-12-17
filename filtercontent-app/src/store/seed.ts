@@ -1,5 +1,5 @@
 // Seed data. About 300 sample creator records plus counters, so the screens read the contract numbers:
-// active 6,912 of 15,000; December list 1,734 names, 1,528 approved, 206 waiting; Nano 6,410, Micro 402, Macro 86, Mega 14.
+// active 6,912 of 15,000; December list 1,734 names, 1,528 approved, 206 waiting; Nano 6,410, Micro 402, Mid 58, Macro 28, Mega 14 (Macro 86 split by the Mid band, 17 Dec).
 // Names, handles, followers and GMV are made up sample data. Deterministic: the same seed every time.
 import { runChecks } from "../lib/checks"
 import { sampleNmv } from "../lib/fees.ts"
@@ -7,7 +7,7 @@ import { LOCK_DAYS, profileUrl } from "../lib/claims.ts"
 import { PRODUCTS } from "./products"
 import type { Activity, Affiliate, AffiliateStatus, Agency, Claim, Db, Evidence, EvidenceKind, Platform, SampleRequest, SampleStatus, Tier, Video } from "./types"
 
-export const SEED_VERSION = 9 // 9: creator claims, sample agencies B and C, NMV, 14-day claim lock (16 Dec, agency rules). 8: 8: checks earn points (length and resolution scales, partial hashtags), face tag (16 Dec review). 7: 7: sample requests mix both routes, newest requests still waiting (samples page agent, 16 Dec)
+export const SEED_VERSION = 10 // 10: Mid tier (100K to 500K): Macro 86 splits into Mid 58 and Macro 28; creators added from a content check (17 Dec review). 9: 9: creator claims, sample agencies B and C, NMV, 14-day claim lock (16 Dec, agency rules). 8: 8: checks earn points (length and resolution scales, partial hashtags), face tag (16 Dec review). 7: 7: sample requests mix both routes, newest requests still waiting (samples page agent, 16 Dec)
 export const CURRENT_MONTH = "2026-12"
 export const TODAY = "2026-12-16"
 export const AGENCY = "Desha 17"
@@ -15,6 +15,10 @@ export const AGENCY = "Desha 17"
 export const AGENCY_B = "Agency B (sample)"
 export const AGENCY_C = "Agency C (sample)"
 export const OTHER_AGENCY = AGENCY_B
+/** A creator added from a video check may have no agency yet (17 Dec 2026). */
+export const NO_AGENCY = "No agency"
+/** Affiliate.source for creators added from #/videos (single check or bulk check). */
+export const CONTENT_CHECK_SOURCE = "Added from content check"
 const campaign = (name: string) => `${name.replace(" (sample)", "")} · Targeted Campaign`
 export const AGENCIES: Agency[] = [
   { id: "agc-desha-17", slug: "desha-17", name: AGENCY, sample: false, campaign: campaign(AGENCY) },
@@ -40,11 +44,11 @@ export function sampleEvidenceImage(kind: EvidenceKind, handle: string, agency: 
 export const CONTRACT_TOTALS = {
   active: 6912,
   target: 15000,
-  byTier: { NANO: 6410, MICRO: 402, MACRO: 86, MEGA: 14 } as Record<Tier, number>,
+  byTier: { NANO: 6410, MICRO: 402, MID: 58, MACRO: 28, MEGA: 14 } as Record<Tier, number>,
   december: { total: 1734, approved: 1528, waiting: 206, rejected: 0 },
 }
 
-export const COMMISSION: Record<Tier, number> = { NANO: 7, MICRO: 15, MACRO: 20, MEGA: 25 }
+export const COMMISSION: Record<Tier, number> = { NANO: 7, MICRO: 15, MID: 20, MACRO: 20, MEGA: 25 }
 
 function rng(seed: number) {
   let a = seed >>> 0
@@ -71,7 +75,8 @@ const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { d
 
 export function tierFor(followers: number): Tier {
   if (followers >= 1_000_000) return "MEGA"
-  if (followers >= 100_000) return "MACRO"
+  if (followers >= 500_000) return "MACRO"
+  if (followers >= 100_000) return "MID"
   if (followers >= 10_000) return "MICRO"
   return "NANO"
 }
@@ -84,7 +89,7 @@ export function buildSeed(): Db {
   let n = 0
 
   const followersFor = (tier: Tier) =>
-    tier === "NANO" ? between(1200, 9800) : tier === "MICRO" ? between(10500, 96000) : tier === "MACRO" ? between(104000, 880000) : between(1_050_000, 2_400_000)
+    tier === "NANO" ? between(1200, 9800) : tier === "MICRO" ? between(10500, 96000) : tier === "MID" ? between(104000, 480000) : tier === "MACRO" ? between(520000, 960000) : between(1_050_000, 2_400_000)
   const platformFor = (): Platform => { const x = r(); return x < 0.55 ? "SHOPEE" : x < 0.8 ? "BOTH" : "TIKTOK" }
 
   function make(tier: Tier, status: AffiliateStatus, month: string, agency: string, extra: Partial<Affiliate> = {}): Affiliate {
@@ -94,7 +99,7 @@ export function buildSeed(): Db {
     while (usedHandles.has(handle)) handle = `${first.toLowerCase()}${last.toLowerCase().slice(0, 3)}${between(2, 98)}`
     usedHandles.add(handle)
     const active = status === "ACTIVE"
-    const gmv = !active ? 0 : tier === "NANO" ? between(150, 3000) * 1000 : tier === "MICRO" ? between(2000, 12000) * 1000 : tier === "MACRO" ? between(8000, 30000) * 1000 : between(25000, 60000) * 1000
+    const gmv = !active ? 0 : tier === "NANO" ? between(150, 3000) * 1000 : tier === "MICRO" ? between(2000, 12000) * 1000 : tier === "MID" ? between(8000, 22000) * 1000 : tier === "MACRO" ? between(14000, 32000) * 1000 : between(25000, 60000) * 1000
     return {
       id: `aff-${String(n).padStart(4, "0")}`,
       handle, name: `${first} ${last}`, city: pick(CITIES),
@@ -114,7 +119,7 @@ export function buildSeed(): Db {
   const affiliates: Affiliate[] = []
 
   // 60 active affiliates from earlier months (with sales), split over both agencies.
-  const activeTiers: Tier[] = [...Array(40).fill("NANO"), ...Array(12).fill("MICRO"), ...Array(6).fill("MACRO"), ...Array(2).fill("MEGA")]
+  const activeTiers: Tier[] = [...Array(40).fill("NANO"), ...Array(12).fill("MICRO"), ...Array(4).fill("MID"), ...Array(2).fill("MACRO"), ...Array(2).fill("MEGA")]
   const months = ["2026-09", "2026-10", "2026-11"]
   activeTiers.forEach((tier, i) => affiliates.push(make(tier, "ACTIVE", months[i % 3], i % 8 === 3 ? AGENCY_B : i % 8 === 7 ? AGENCY_C : AGENCY)))
   // Sample NMV: completed orders after cancellations and returns, about 90% of GMV.
@@ -126,11 +131,11 @@ export function buildSeed(): Db {
   for (let i = 0; i < 6; i++) affiliates.push(make(i < 5 ? "NANO" : "MICRO", "REJECTED", "2026-11", AGENCY, { decisionReason: reasons[i % reasons.length] }))
 
   // December list from Desha 17: 40 approved sample records.
-  const decApprovedTiers: Tier[] = [...Array(32).fill("NANO"), ...Array(6).fill("MICRO"), ...Array(2).fill("MACRO")]
+  const decApprovedTiers: Tier[] = [...Array(32).fill("NANO"), ...Array(6).fill("MICRO"), "MID", "MACRO"]
   decApprovedTiers.forEach((tier) => affiliates.push(make(tier, "APPROVED", CURRENT_MONTH, AGENCY, { decidedAt: ago(between(1, 10)) })))
 
   // December list: 206 waiting. 165 pass every check; 41 fail one (14 duplicates, 15 not verified, 12 no Affiliate Center).
-  const waitTiers: Tier[] = [...Array(170).fill("NANO"), ...Array(28).fill("MICRO"), ...Array(7).fill("MACRO"), "MEGA"]
+  const waitTiers: Tier[] = [...Array(170).fill("NANO"), ...Array(28).fill("MICRO"), ...Array(5).fill("MID"), ...Array(2).fill("MACRO"), "MEGA"]
   const waiting = waitTiers.map((tier) => make(tier, "WAITING", CURRENT_MONTH, AGENCY))
   // Spread the failing rows through the list so they are not all on page one or all at the end.
   const failIdx = waiting.map((_, i) => i).filter((i) => i % 5 === 2).slice(0, 41)
@@ -192,7 +197,7 @@ export function buildSeed(): Db {
   // Samples page agent, 16 Dec: mix both routes (Micro and Macro go by manual shipment), and give one creator a
   // second request so the "first request" check has a failing row. Index i matches sampleStatuses[i].
   const nanoPool = [...affiliates.filter((a) => a.status === "APPROVED" && a.tier === "NANO").slice(0, 10), ...active.slice(20, 26)]
-  const bigPool = [...affiliates.filter((a) => a.status === "APPROVED" && a.tier !== "NANO"), ...active.filter((a) => a.tier === "MICRO" || a.tier === "MACRO")]
+  const bigPool = [...affiliates.filter((a) => a.status === "APPROVED" && a.tier !== "NANO"), ...active.filter((a) => a.tier === "MICRO" || a.tier === "MID" || a.tier === "MACRO")]
   const manualAt = new Set([1, 4, 7, 9, 11, 14])
   let nanoN = 0, bigN = 0
   const requesters = sampleStatuses.map((_, i) => (manualAt.has(i) ? bigPool[bigN++ % bigPool.length] : nanoPool[nanoN++ % nanoPool.length]))
@@ -310,6 +315,7 @@ export function buildSeed(): Db {
       hiddenActiveByTier: {
         NANO: CONTRACT_TOTALS.byTier.NANO - seedActiveByTier("NANO"),
         MICRO: CONTRACT_TOTALS.byTier.MICRO - seedActiveByTier("MICRO"),
+        MID: CONTRACT_TOTALS.byTier.MID - seedActiveByTier("MID"),
         MACRO: CONTRACT_TOTALS.byTier.MACRO - seedActiveByTier("MACRO"),
         MEGA: CONTRACT_TOTALS.byTier.MEGA - seedActiveByTier("MEGA"),
       },

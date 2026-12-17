@@ -3,7 +3,7 @@ export const AFFILIATE_FIELDS = /* GraphQL */ `
   fragment AffiliateFields on Affiliate {
     id handle name city platform tier followers agency status submittedMonth
     affiliateCenter followersVerified duplicateOf passesChecks samplesSent lastSaleDate
-    commissionRate gmv nmv orders decisionReason decidedBy decidedAt
+    commissionRate gmv nmv orders decisionReason decidedBy decidedAt source
     claimedBy { claimId agency claimedAt }
   }
 `

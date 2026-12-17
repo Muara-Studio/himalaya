@@ -1,7 +1,8 @@
 // #/settings: reset the demo, about this demo, which rules are automatic and which are human, and the version.
 import { useState } from "react"
-import { Info, ListCheck, Refresh, Settings } from "@/components/icons"
-import { Button, DetailList, Dialog, Grid, PageHead, Panel, Pill, Table, toast } from "@/components/ui"
+import { Info, LinkIcon, ListCheck, Refresh, Settings } from "@/components/icons"
+import { Button, DetailList, Dialog, Field, Grid, Input, Notice, PageHead, Panel, Pill, Table, toast } from "@/components/ui"
+import { readerUrl, saveReaderUrl, savedReaderUrl, validReaderUrl } from "@/lib/link-reader"
 import { PROGRAMME_RULES, resetGuide } from "@/features/guide"
 import { setCreatorId } from "@/app/role"
 import { gql, queryClient } from "@/gql/client"
@@ -48,7 +49,7 @@ export function SettingsPage() {
         </Panel>
         <Panel title="About this demo" icon={Info} className="h-full">
           <DetailList items={[
-            ["Runs", "In your browser. There is no server. The only network call asks TikTok for a pasted TikTok link's caption and creator."],
+            ["Runs", "In your browser. There is no server. Network calls: TikTok for a pasted TikTok link's caption and creator, and the link reader when one is set (Advanced, below)."],
             ["Your data", `Stays in this browser (localStorage, about ${kb} KB). Video files are never uploaded.`],
             ["Face tag", "A small face detector (MediaPipe, BlazeFace) runs in this browser. Its files come from this site, not a third party."],
             ["Data", "Sample data. Names, handles, followers and GMV are made up. Totals match the programme plan."],
@@ -67,11 +68,13 @@ export function SettingsPage() {
         ]} />
       </Panel>
 
+      <LinkReaderSettings />
+
       <Panel title="Version" icon={Settings}>
         <DetailList items={[
           ["App", `Content Filter demo ${version}`],
           ["Sample data", `Version ${SEED_VERSION}, today is set to 16 December 2026`],
-          ["Built", "16 December 2026"],
+          ["Built", "17 December 2026"],
           ["Made with", "React, TypeScript, GraphQL in the browser, Tabler icons, Inter"],
         ]} />
       </Panel>
@@ -82,4 +85,25 @@ export function SettingsPage() {
       <p className="sec">Every change you made in this browser goes back to the sample data. Nothing leaves your browser.</p>
     </Dialog>
   </>
+}
+
+/** Advanced: the link reader URL (17 Dec 2026). Saved in this browser. The build value VITE_LINK_READER_URL is the fallback. */
+function LinkReaderSettings() {
+  const [value, setValue] = useState(savedReaderUrl)
+  const [active, setActive] = useState(readerUrl)
+  const bad = !!value.trim() && !validReaderUrl(value.trim())
+  const save = (next: string) => { saveReaderUrl(next); setValue(next); setActive(readerUrl()); toast(next ? "Link reader saved" : "Link reader cleared") }
+  return <Panel title="Advanced" icon={LinkIcon} tour="settings-advanced">
+    <div className="grid gap-3 max-w-[640px]">
+      <Field label="Link reader URL" hint="Reads the caption, creator and length from Shopee Video and TikTok short links. Shopee and TikTok do not let a web page read them directly. Leave empty to paste them by hand.">
+        <Input value={value} onChange={(e) => setValue(e.target.value)} placeholder="https://link-reader.example.workers.dev/" inputMode="url" name="link-reader-url" />
+      </Field>
+      {bad && <Notice tone="warning">Use an address that starts with https:// or http://.</Notice>}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="primary" onClick={() => save(value.trim())} disabled={bad}>Save</Button>
+        {value && <Button variant="ghost" onClick={() => save("")}>Clear</Button>}
+        <span className="muted text-xs" data-reader-active={active ? "on" : "off"}>{active ? `In use: ${active}` : "No link reader. Captions from Shopee links are pasted by hand."}</span>
+      </div>
+    </div>
+  </Panel>
 }

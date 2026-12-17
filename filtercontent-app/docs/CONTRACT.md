@@ -45,7 +45,8 @@ Source of truth: `himalaya-affiliate/brief/shopee-pivot-brief.md`. Do not invent
   |---|---|---|---|
   | Nano | under 10K | 7% single SKU / 10% bundle (current) | Shopee Seller Center |
   | Micro | 10K–100K | 15% (Proposed) | manual shipment |
-  | Macro | 100K–1M | 20% (Proposed) | manual shipment |
+  | Mid | 100K–500K | 20% (Proposed, band proposed 17 Dec) | manual shipment |
+  | Macro | 500K–1M | 20% (Proposed) | manual shipment |
   | Mega | over 1M | 25% (Proposed) | manual shipment |
 
 - Full commission, no paid posts.
@@ -56,7 +57,7 @@ Source of truth: `himalaya-affiliate/brief/shopee-pivot-brief.md`. Do not invent
 - Seed sample data must match the dashboard mockups (`himalaya-affiliate/mockups/platform/platform-en.html`):
   - Active 6,912 of 15,000.
   - December list from Desha 17: 1,734 names, of which 1,528 approved and 206 waiting. Seed a realistic subset of about 300 creator records. Show the totals as aggregate counters, so they read 6,912 and so on.
-  - By tier: Nano 6,410, Micro 402, Macro 86, Mega 14.
+  - By tier: Nano 6,410, Micro 402, Mid 58, Macro 28, Mega 14 (Macro 86 split by the Mid band, 17 Dec).
 - Label every screen "Sample data" in a small tag.
 
 ## GraphQL schema (minimum)
@@ -138,7 +139,7 @@ Earlier rules (15 Dec), with the changes above applied:
 
 ## Agency rules (Thomas, 16 Dec 2026)
 Replace the Google Sheet the brand, Desha 17 and other agencies share. Decisions and open questions: `keputusan.md`.
-- **Albarsha performance fee (Full Commission model), Proposed:** % of NMV (completed affiliate orders, from the AMS report), charged to Himalaya, on top of the creator commission that Shopee or TikTok pays. Mega and Macro 10%, Micro 15%, Nano 18% (`src/lib/fees.ts`). `#/commission` shows the table; `#/reports` shows NMV next to GMV, "Albarsha fee (est.)" per creator, the total and a by-tier breakdown, also in the CSV. Sample NMV is about 90% of GMV.
+- **Albarsha performance fee (Full Commission model), Proposed:** % of NMV (completed affiliate orders, from the AMS report), charged to Himalaya, on top of the creator commission that Shopee or TikTok pays. Mega and Macro 10%; Mid, Micro and Nano 15% (Thomas, 17 Dec; `src/lib/fees.ts`). `#/commission` shows the table; `#/reports` shows NMV next to GMV, "Albarsha fee (est.)" per creator, the total and a by-tier breakdown, also in the CSV. Sample NMV is about 90% of GMV.
 - **Creator claims `#/claims`:** Shopee username, profile link, agency, claim date and time, Targeted Campaign (Added / Not yet), evidence (outreach chat screenshot or sample approval), status Claimed, Conflict, Released, Expired.
   - The first agency to register a username and add the creator to its Targeted Campaign owns the commission. A later claim by another agency is "Conflict: claimed by <agency> on <date>". The Himalaya team compares both side by side and keeps the first, transfers, or releases. Every action is logged.
   - 14-day lock: no video and no sale within 14 days of the claim means Expired (logged); another agency can claim then. The page shows "Lock ends in N days".

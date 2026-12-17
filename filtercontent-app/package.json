@@ -7,7 +7,7 @@
     "dev": "vite --port 3047",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test src/lib/checks.test.ts src/lib/fees.test.ts src/lib/claims.test.ts",
+    "test": "node --test src/lib/checks.test.ts src/lib/fees.test.ts src/lib/claims.test.ts src/lib/bulk.test.ts src/lib/link-reader.test.ts tools/link-reader/parse.test.js src/gql/schema.test.ts",
     "samples": "sh tools/make-samples.sh"
   },
   "dependencies": {

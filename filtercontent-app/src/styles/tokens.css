@@ -66,6 +66,7 @@
   /* dots on bars and legends */
   --dot-nano: #8fc3bd;
   --dot-micro: #2a9d8f;
+  --dot-mid: #13807b;
   --dot-macro: var(--hm-green);
   --dot-mega: var(--hm-green-deep);
 

@@ -7,8 +7,9 @@ import { AffiliateDrawer, RejectDialog, StatusPill } from "@/features/affiliate"
 import { gql, useGql } from "@/gql/client"
 import { AFFILIATE_FIELDS } from "@/gql/fragments"
 import type { Affiliate } from "@/gql/types"
+import { CONTENT_CHECK_SOURCE } from "@/store/seed"
 import { downloadCsv } from "@/lib/csv"
-import { date, followers, monthLabel, num, PLATFORM_LABEL, rupiah, STATUS_LABEL, TIER_LABEL } from "@/lib/format"
+import { date, followers, monthLabel, num, PLATFORM_LABEL, rupiah, STATUS_LABEL, TIER_LABEL, TIERS } from "@/lib/format"
 
 const QUERY = /* GraphQL */ `
   query Database($filter: AffiliateFilter, $search: String, $page: Int, $pageSize: Int) {
@@ -19,8 +20,8 @@ const QUERY = /* GraphQL */ `
   ${AFFILIATE_FIELDS}
 `
 
-type Filters = { tier: string; platform: string; agency: string; status: string; month: string }
-const EMPTY: Filters = { tier: "", platform: "", agency: "", status: "", month: "" }
+type Filters = { tier: string; platform: string; agency: string; status: string; month: string; source: string }
+const EMPTY: Filters = { tier: "", platform: "", agency: "", status: "", month: "", source: "" }
 
 export function DatabasePage() {
   const search = useSearch({ strict: false }) as Record<string, string | undefined>
@@ -47,14 +48,14 @@ export function DatabasePage() {
     const all = await gql<{ affiliates: { items: Affiliate[] } }>(QUERY, { ...vars, page: 1, pageSize: 1000 })
     const rows = all.affiliates.items
     downloadCsv(`himalaya-affiliates-sample-${new Date().toLocaleDateString("en-CA")}`, [
-      ["Handle", "Name", "City", "Platform", "Tier", "Followers", "Agency", "Status", "Listed in", "Followers verified", "Duplicate", "Affiliate Center", "Commission %", "GMV 30 days (Rp)", "Orders 30 days", "Last sale", "Samples received"],
-      ...rows.map((a) => [a.handle, a.name, a.city, PLATFORM_LABEL[a.platform], TIER_LABEL[a.tier], a.followers, a.agency, STATUS_LABEL[a.status], a.submittedMonth, a.followersVerified ? "Yes" : "No", a.duplicateOf ? "Yes" : "No", a.affiliateCenter ? "Yes" : "No", a.commissionRate, a.gmv, a.orders, a.lastSaleDate ?? "", a.samplesSent]),
+      ["Handle", "Name", "City", "Platform", "Tier", "Followers", "Agency", "Status", "Listed in", "Followers verified", "Duplicate", "Affiliate Center", "Commission %", "GMV 30 days (Rp)", "Orders 30 days", "Last sale", "Samples received", "Source"],
+      ...rows.map((a) => [a.handle, a.name, a.city, PLATFORM_LABEL[a.platform], TIER_LABEL[a.tier], a.followers, a.agency, STATUS_LABEL[a.status], a.submittedMonth, a.followersVerified ? "Yes" : "No", a.duplicateOf ? "Yes" : "No", a.affiliateCenter ? "Yes" : "No", a.commissionRate, a.gmv, a.orders, a.lastSaleDate ?? "", a.samplesSent, a.source ?? ""]),
     ])
     toast(`Exported ${num(rows.length)} records to CSV`)
   }
 
   const columns: Column<Affiliate>[] = [
-    { key: "who", label: "Creator", cell: (a) => <div className="min-w-[160px] max-w-[260px]"><Person name={a.name} sub={`@${a.handle}${a.city ? " · " + a.city : ""}`} /></div> },
+    { key: "who", label: "Creator", cell: (a) => <div className="min-w-[160px] max-w-[260px]"><Person name={a.name} sub={`@${a.handle}${a.city ? " · " + a.city : ""}`} />{a.source && <Pill className="mt-1" title={a.source}>From content check</Pill>}</div> },
     { key: "platform", label: "Platform", hide: "phone", cell: (a) => <span className="whitespace-nowrap">{PLATFORM_LABEL[a.platform]}</span> },
     { key: "tier", label: "Tier", cell: (a) => <Pill tone="brand">{TIER_LABEL[a.tier]}</Pill> },
     { key: "followers", label: "Followers", end: true, hide: "phone", cell: (a) => <span className="num">{followers(a.followers)}</span> },
@@ -74,12 +75,13 @@ export function DatabasePage() {
       hint={data ? `Sample records. The full database has ${num(data.stats.activeCount)} active affiliates.` : undefined}>
       <div className="grid gap-3 p-4 border-b border-line" data-tour="database-filters">
         <SearchInput placeholder="Search name, handle or city" value={q} onChange={(e) => setQ(e.target.value)} label="Search the database" />
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
-          <Select label="Tier" value={filters.tier} onChange={set("tier")}><option value="">All tiers</option>{(["NANO", "MICRO", "MACRO", "MEGA"] as const).map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}</Select>
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+          <Select label="Tier" value={filters.tier} onChange={set("tier")}><option value="">All tiers</option>{TIERS.map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}</Select>
           <Select label="Platform" value={filters.platform} onChange={set("platform")}><option value="">All platforms</option><option value="SHOPEE">Shopee</option><option value="TIKTOK">TikTok</option><option value="BOTH">Shopee and TikTok only</option></Select>
           <Select label="Agency" value={filters.agency} onChange={set("agency")}><option value="">All agencies</option>{data?.stats.byAgency.map((a) => <option key={a.key} value={a.key}>{a.key}</option>)}</Select>
           <Select label="Status" value={filters.status} onChange={set("status")}><option value="">All statuses</option>{(["WAITING", "APPROVED", "ACTIVE", "REJECTED"] as const).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}</Select>
-          <Select label="Month" value={filters.month} onChange={set("month")} className="col-span-2 md:col-span-1"><option value="">All months</option>{data?.months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}</Select>
+          <Select label="Month" value={filters.month} onChange={set("month")}><option value="">All months</option>{data?.months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}</Select>
+          <Select label="Source" value={filters.source} onChange={set("source")}><option value="">All sources</option><option value={CONTENT_CHECK_SOURCE}>{CONTENT_CHECK_SOURCE}</option></Select>
         </div>
         {filtered && <div><Button size="sm" variant="ghost" onClick={() => { setFilters(EMPTY); setQ("") }}>Clear filters</Button></div>}
       </div>

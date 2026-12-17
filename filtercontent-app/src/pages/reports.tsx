@@ -7,7 +7,7 @@ import { completeStep } from "@/features/guide"
 import { useGql } from "@/gql/client"
 import type { Platform, SampleStatus, Tier, VideoStatus } from "@/gql/types"
 import { downloadCsv } from "@/lib/csv"
-import { date, num, PLATFORM_LABEL, rupiah, SAMPLE_STATUS_LABEL, TIER_COLOR, TIER_LABEL, VIDEO_STATUS_LABEL } from "@/lib/format"
+import { date, num, PLATFORM_LABEL, rupiah, SAMPLE_STATUS_LABEL, TIER_COLOR, TIER_LABEL, TIERS, VIDEO_STATUS_LABEL } from "@/lib/format"
 import { TODAY } from "@/store/seed"
 import { ALBARSHA_FEE, albarshaFee, FEE_BASIS, feeSummary } from "@/lib/fees"
 import { Percent } from "@/components/icons"
@@ -28,12 +28,11 @@ type Data = {
   sampleRequests: { id: string; status: SampleStatus; route: string; skus: string[]; updatedAt: string }[]
 }
 
-const TIERS: Tier[] = ["NANO", "MICRO", "MACRO", "MEGA"]
 const WEEK_END = new Date(`${TODAY}T23:59:59+07:00`)
 const WEEK_START = new Date(WEEK_END.getTime() - 7 * 86400000 + 1000)
 const inWeek = (iso: string) => { const t = new Date(iso).getTime(); return t >= WEEK_START.getTime() && t <= WEEK_END.getTime() }
 const PAGE = 10
-const RATE_SHORT: Record<Tier, string> = { NANO: "7% or 10%", MICRO: "15%, Proposed", MACRO: "20%, Proposed", MEGA: "25%, Proposed" }
+const RATE_SHORT: Record<Tier, string> = { NANO: "7% or 10%", MICRO: "15%, Proposed", MID: "20%, Proposed", MACRO: "20%, Proposed", MEGA: "25%, Proposed" }
 
 export function ReportsPage() {
   const { data, error, isLoading } = useGql<Data>(QUERY)

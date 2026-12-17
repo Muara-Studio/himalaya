@@ -119,7 +119,7 @@ export function SamplesPage() {
   ]
 
   return <>
-    <PageHead title="Samples" subtitle="Creators ask for about 3 SKUs to try. Nano requests go through Shopee Seller Center. Micro, Macro and Mega are shipped by hand." />
+    <PageHead title="Samples" subtitle="Creators ask for about 3 SKUs to try. Nano requests go through Shopee Seller Center. Micro, Mid, Macro and Mega are shipped by hand." />
 
     <div className="hcf-stack">
       <Panel pad={false}>
@@ -137,7 +137,7 @@ export function SamplesPage() {
         <RouteCard icon={Store} title="Seller Center, Nano" pills={[`${num(count("REQUESTED", "SELLER_CENTER"))} requested`, `${num(scBatch.length)} in the batch`]}
           text="Desha 17 compiles the approved Nano requests into one Seller Center batch. Shopee sends the samples."
           action={<Button size="sm" icon={Download} onClick={exportBatch} disabled={!scBatch.length}>Download batch for Desha 17</Button>} />
-        <RouteCard icon={Truck} title="Manual shipment, Micro, Macro and Mega" pills={[`${num(count("REQUESTED", "MANUAL"))} requested`, `${num(count("APPROVED", "MANUAL"))} to ship`]}
+        <RouteCard icon={Truck} title="Manual shipment, Micro to Mega" pills={[`${num(count("REQUESTED", "MANUAL"))} requested`, `${num(count("APPROVED", "MANUAL"))} to ship`]}
           text="Himalaya ships these by courier. Add the address and the tracking number when you mark a request shipped."
           action={<Button size="sm" variant="ghost" onClick={() => { setRoute("MANUAL"); setStage("APPROVED") }}>Show requests to ship<ArrowRight size={14} /></Button>} />
       </Grid>
