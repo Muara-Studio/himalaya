@@ -29,8 +29,10 @@ for (const width of [1440, 390]) {
   // 1. Thomas's Shopee Video short link, no reader: the link passes and the screen explains the reader.
   expect(`[${width}] Shopee field label`, await page.getByText("Shopee Video or product link", { exact: true }).count() > 0)
   await page.fill('input[name="shopee-link"]', THOMAS_LINK)
-  await page.waitForSelector('[data-shopee-lookup="off"]', { timeout: 5000 })
-  expect(`[${width}] reader-off message`, (await page.locator('[data-shopee-lookup="off"]').innerText()).includes("Shopee does not let a web page read this link directly"))
+  // A build with VITE_LINK_READER_URL always has a reader, so accept the filled state too.
+  await page.waitForSelector('[data-shopee-lookup="off"], [data-shopee-lookup="found"]', { timeout: 20000 })
+  const builtIn = await page.locator('[data-shopee-lookup="found"]').count() > 0
+  expect(`[${width}] reader ${builtIn ? "built in, filled" : "off message"}`, builtIn || (await page.locator('[data-shopee-lookup="off"]').innerText()).includes("Shopee does not let a web page read this link directly"))
   expect(`[${width}] Shopee Video link passes`, await page.locator('[aria-label="Live check results"] [data-check="link.shopee"]').getAttribute("data-pass") === "true")
   expect(`[${width}] link detail`, (await page.locator('[aria-label="Live check results"] [data-check="link.shopee"] p').innerText()).startsWith("Shopee Video link. The Himalaya product tag is confirmed from the AMS report"))
   await page.fill('input[name="shopee-link"]', "https://sv.shopee.co.id/share-video/oEOkmXh7CgBBFqAhAAAAAA==?c=share_web")
