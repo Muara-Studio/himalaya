@@ -3,6 +3,7 @@
 // are added as functions by the view helpers below (graphql-js calls them).
 import { isFail, runChecks } from "@/lib/checks"
 import type { TiktokLookup } from "@/lib/tiktok"
+import type { LinkMeta } from "@/lib/link-reader"
 import { monthLabel, TIERS } from "@/lib/format"
 import { CURRENT_MONTH, COMMISSION, AGENCY, CONTENT_CHECK_SOURCE, NO_AGENCY, tierFor } from "@/store/seed"
 import { decide, firstActivityInLock, isActive, LOCK_DAYS, lockEnds, normHandle, profileUrl, rivalClaim, shouldExpire, suggestDecision } from "@/lib/claims"
@@ -149,7 +150,7 @@ function find<T extends { id: string }>(list: T[], id: string, what: string): T 
 }
 
 // ---------- video and new-creator helpers (17 Dec 2026) ----------
-type VideoInput = { affiliateId?: string | null; fileName: string; durationSec: number; width: number; height: number; frames?: string[]; caption: string; platform: Platform; link: string; tiktokLink?: string | null; commercialToggle?: boolean; fileAttached?: boolean | null; faceTag?: FaceTag | null; tiktokVideo?: TiktokVideo | null }
+type VideoInput = { affiliateId?: string | null; fileName: string; durationSec: number; width: number; height: number; frames?: string[]; caption: string; platform: Platform; link: string; tiktokLink?: string | null; commercialToggle?: boolean; fileAttached?: boolean | null; faceTag?: FaceTag | null; tiktokVideo?: TiktokVideo | null; fromLink?: LinkMeta | null }
 type NewCreatorInput = { handle: string; platform: Platform; followers?: number | null; agency?: string | null }
 const STATUS_WORD: Record<VideoStatus, string> = { PASSED: "passed", NEEDS_REVIEW: "needs review", NOT_USED: "not used" }
 
@@ -157,11 +158,17 @@ const tiktokOf = (tv: TiktokVideo | null | undefined): TiktokLookup | null => !t
   : tv.state === "FOUND" ? { state: "FOUND", handle: tv.handle ?? "", authorName: tv.authorName ?? "", title: "", thumbnailUrl: tv.thumbnailUrl ?? "" }
   : tv.state === "LIMITED" ? { state: "LIMITED", videoId: "" } : { state: "FAILED" }
 
+/** The link facts as stored: SHOPEE or TIKTOK only, numbers or null. */
+const linkMetaOf = (m: LinkMeta | null | undefined): LinkMeta | null => !m || (m.source !== "TIKTOK" && m.source !== "SHOPEE") ? null : {
+  source: m.source, durationSec: m.durationSec ?? null, width: m.width ?? null, height: m.height ?? null, isAd: m.isAd ?? null, views: m.views ?? null, likes: m.likes ?? null,
+}
+
 /** Runs the checks for one input and stores the video (newest first). No activity entry: the caller logs. */
 function storeVideo(db: Db, input: VideoInput): Video {
   const tv = input.tiktokVideo ?? null
   const fileAttached = input.fileAttached !== false
-  const res = runChecks({ ...input, commercialToggle: !!input.commercialToggle, tiktok: tiktokOf(tv), fileAttached }, db.products)
+  const fromLink = linkMetaOf(input.fromLink)
+  const res = runChecks({ ...input, commercialToggle: !!input.commercialToggle, tiktok: tiktokOf(tv), fileAttached, fromLink }, db.products)
   const aff = input.affiliateId ? db.affiliates.find((a) => a.id === input.affiliateId) : undefined
   const video: Video = {
     id: nextId(db, "vid"), affiliateId: aff?.id ?? null, fileName: input.fileName,
@@ -172,6 +179,7 @@ function storeVideo(db: Db, input: VideoInput): Video {
     reviewerChecklist: { productVisible: null, packInFirst3s: null, face: null }, reviewedBy: null,
     faceTag: input.faceTag ? { result: input.faceTag.result, framesWithFace: input.faceTag.framesWithFace, framesChecked: input.faceTag.framesChecked } : null,
     tiktokVideo: tv ? { state: tv.state, handle: tv.handle ?? null, authorName: tv.authorName ?? null, thumbnailUrl: tv.thumbnailUrl ?? null } : null,
+    fromLink,
     createdAt: new Date().toISOString(),
   }
   db.videos.unshift(video)
@@ -406,7 +414,7 @@ export const rootValue = {
   attachVideoFile({ id, file }: { id: string; file: { fileName: string; durationSec: number; width: number; height: number; frames?: string[]; faceTag?: FaceTag | null } }, ctx: GqlContext) {
     return mutate((db) => {
       const v = find(db.videos, id, "Video")
-      const res = runChecks({ durationSec: file.durationSec, width: file.width, height: file.height, caption: v.caption, platform: v.platform, link: v.link, tiktokLink: v.tiktokLink, commercialToggle: v.commercialToggle, tiktok: tiktokOf(v.tiktokVideo) }, db.products)
+      const res = runChecks({ durationSec: file.durationSec, width: file.width, height: file.height, caption: v.caption, platform: v.platform, link: v.link, tiktokLink: v.tiktokLink, commercialToggle: v.commercialToggle, tiktok: tiktokOf(v.tiktokVideo), fromLink: v.fromLink ?? null }, db.products)
       Object.assign(v, {
         fileName: file.fileName, durationSec: file.durationSec, width: file.width, height: file.height, frames: (file.frames ?? []).slice(0, 4),
         checks: res.checks, score: res.score, status: res.status, productId: res.product?.id ?? v.productId,

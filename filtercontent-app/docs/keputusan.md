@@ -83,3 +83,17 @@ These rules replace the Google Sheet the agencies share today.
 - **Bulk rows without a file:** a new check state WAITING. Waiting checks are left out of the score until the file is attached, and the row stays "Needs review" (it cannot be approved before the file is attached).
 - **New creators** start as Nano with followers not verified when followers are not given. An agency other than "No agency" registers a claim (same 14-day rule as a list upload). They appear in the December monthly list next to Desha 17's names so the team can approve them there.
 - **Proof screenshot with the reader** (`proof-shopee-link.png`) was taken with the reader running on this Mac (`local.mjs`). The published demo shows the manual message until the Worker is deployed and its URL is set. `proof-shopee-link-noreader.png` shows the published behaviour. The filled shot shows the real creator's caption from that link.
+
+## Thomas, 17 Dec 2026: grab the data from the link and score it
+Thomas asked: after a link is pasted on `#/videos?platform=tiktok`, can the system grab the data and run the score? Built:
+1. **The worker reads the TikTok video page.** vt/vm links are resolved by hand on the allowlist, then the page is read with a desktop user agent (`__UNIVERSAL_DATA_FOR_REHYDRATION__`, `webapp.video-detail`). It returns the creator, caption, length, width, height, ratio, `isAd`, `createTime`, stats and the cover. Tracking values are stripped; TikTok's empty `@` is filled with the handle. oEmbed is the fallback when the page has no video data. Redeployed 17 Dec.
+2. **Shopee Video:** the share page has no frame size (`mediaInfo.video` = caption, duration, hashtagContent, musicMuted, watermark urls; checked 17 Dec). The parser reads `video.width`/`height` if Shopee adds them.
+3. **Link-only scoring:** the live result runs without a file. Length, vertical and resolution are scored "From TikTok" / "From Shopee". `isAd` counts as the ad label. Views and likes are info only. The face tag and frames say "Upload the file to add the face tag and frames (optional)". A later file takes over and a different link value is named. "Check content" saves without a file. The bulk check reads rows without a caption or seconds, 2 at a time.
+
+### Builder decisions (17 Dec 2026), for Thomas to check
+- **Resolution from the link is what the platform serves** (TikTok 540p = 576 px, 3 of 10 points), not the creator's original upload. The detail says so. The file, when added, wins.
+- **A Shopee link-only check stays "Needs review"**: vertical and resolution wait for the file, because Shopee does not share the frame size.
+- **TikTok `isAd`** turns the ad label on, the same as the commercial content toggle. TikTok's flag is set when the creator uses the commercial content toggle on the post.
+- **Cover image:** the TikTok cover is a signed URL that expires; when it fails the TikTok icon shows.
+- **Old item 4 copy** ("Length from Shopee: 11.7 s, check with the file") is replaced: the length is now scored from Shopee.
+

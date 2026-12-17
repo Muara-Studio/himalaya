@@ -11,6 +11,8 @@ export interface Agency {
   id: string; slug: string; name: string; sample: boolean; campaign: string; dashboardUrl: string; owned: number; conflicts: number
 }
 
+import type { LinkMeta } from "@/lib/link-reader"
+
 export interface Video {
   id: string; affiliateId: string | null; fileName: string; durationSec: number; width: number; height: number; frames: string[]
   caption: string; link: string; tiktokLink: string | null; platform: Platform; commercialToggle: boolean; productId: string | null
@@ -18,6 +20,7 @@ export interface Video {
   reviewerChecklist: ReviewerChecklist
   faceTag: FaceTag | null
   tiktokVideo: TiktokVideo | null
+  fromLink: LinkMeta | null
   affiliate: { id: string; handle: string; name: string; tier: Tier } | null
   product: { id: string; name: string; short: string } | null
 }

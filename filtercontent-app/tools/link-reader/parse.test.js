@@ -2,7 +2,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { allowedOrigin, allowedUrl, classify, nextData, parseShopeeVideoHtml, parseTiktokOembed, shopeeVideoId } from "./parse.js"
+import { allowedOrigin, allowedUrl, classify, cleanTiktokUrl, nextData, parseShopeeVideoHtml, parseTiktokHtml, parseTiktokOembed, rehydrationData, shopeeVideoId } from "./parse.js"
 
 const html = readFileSync(new URL("./fixtures/shopee-video.html", import.meta.url), "utf8")
 const FINAL = "https://sv.shopee.co.id/share-video/oEOkSampleId0AAAAA==?c=share_web&fromSource=copy_link"
@@ -69,4 +69,47 @@ test("CORS: the published demo and localhost only", () => {
   assert.equal(allowedOrigin("https://evil.test"), null)
   assert.equal(allowedOrigin("http://localhost.evil.test"), null)
   assert.equal(allowedOrigin(null), null)
+})
+
+// TikTok video page (17 Dec 2026). The fixture is trimmed and written for the test: only the fields the parser reads.
+const tiktokHtml = readFileSync(new URL("./fixtures/tiktok-video.html", import.meta.url), "utf8")
+const TT_FINAL = "https://www.tiktok.com/@/video/7400000000000000123?_r=1&_d=trackingValue&u_code=abc&share_item_id=7400000000000000123&utm_source=short_fallback"
+
+test("TikTok page: creator, caption, length, size, ad flag, stats, cover, clean URL", () => {
+  const r = parseTiktokHtml(tiktokHtml, TT_FINAL)
+  assert.equal(r.platform, "TIKTOK")
+  assert.equal(r.kind, "tiktok-video")
+  assert.equal(r.creator, "sample.creator")
+  assert.match(r.caption, /7 days #himalayaid #himalayaneem @himalayaid$/)
+  assert.deepEqual([r.durationSec, r.width, r.height, r.ratio, r.isAd], [138, 576, 1024, "540p", true])
+  assert.deepEqual(r.stats, { views: 6789, likes: 321, comments: 45, shares: 12 })
+  assert.equal(r.likes, 321)
+  assert.equal(r.videoId, "7400000000000000123")
+  assert.equal(r.thumbnail, "https://p16.example.test/sample-cover.jpeg")
+  assert.equal(r.createTime, "2025-12-17T00:00:00.000Z")
+  // Tracking values are gone, and the empty handle from TikTok's redirect is filled in.
+  assert.equal(r.finalUrl, "https://www.tiktok.com/@sample.creator/video/7400000000000000123")
+})
+
+test("TikTok page without video data gives null, so the worker asks oEmbed", () => {
+  assert.equal(rehydrationData("<html>bot check</html>"), null)
+  assert.equal(parseTiktokHtml("<html>bot check</html>", TT_FINAL), null)
+  assert.equal(parseTiktokHtml('<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__">{broken</script>', TT_FINAL), null)
+  const gone = tiktokHtml.replace('"statusCode":0', '"statusCode":10204')
+  assert.equal(parseTiktokHtml(gone, TT_FINAL), null)
+  // Odd values are dropped, not passed on.
+  const odd = tiktokHtml.replace('"height":1024', '"height":-5').replace('"cover":"https://p16.example.test/sample-cover.jpeg"', '"cover":"javascript:alert(1)"')
+  const r = parseTiktokHtml(odd, TT_FINAL)
+  assert.deepEqual([r.width, r.height], [null, null])
+  assert.equal(r.thumbnail, "https://p16.example.test/sample-origin.jpeg")
+})
+
+test("every answer has the same shape: the TikTok-only fields are null elsewhere", () => {
+  const keys = Object.keys(parseTiktokHtml(tiktokHtml, TT_FINAL)).sort()
+  assert.deepEqual(Object.keys(parseShopeeVideoHtml(html, FINAL)).sort(), keys)
+  assert.deepEqual(Object.keys(parseTiktokOembed({}, "https://www.tiktok.com/@a/video/7400000000000000123")).sort(), keys)
+  const sv = parseShopeeVideoHtml(html, FINAL)
+  assert.deepEqual([sv.width, sv.height, sv.isAd], [null, null, null])
+  assert.deepEqual(sv.stats, { views: null, likes: 42, comments: null, shares: null })
+  assert.equal(cleanTiktokUrl("https://www.tiktok.com/@x/video/7400000000000000123?u_code=1"), "https://www.tiktok.com/@x/video/7400000000000000123")
 })

@@ -1,7 +1,7 @@
 // Link reader client and Shopee Video link check tests. Run: npm test.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { lengthNote, parseReading, readLink, shopeeVideoIdFromLink, shopeeVideoLinkKind } from "./link-reader.ts"
+import { metaLine, metaOf, parseReading, readLink, shopeeVideoIdFromLink, shopeeVideoLinkKind } from "./link-reader.ts"
 import { checkLink, runChecks, SHOPEE_CONFIRMED } from "./checks.ts"
 import { PRODUCTS } from "../store/products.ts"
 
@@ -15,7 +15,7 @@ test("Shopee link kinds and a pasted share-video id", () => {
   assert.equal(shopeeVideoLinkKind("https://shopee.co.id/Himalaya-Neem-i.1.2"), null)
   assert.equal(shopeeVideoLinkKind("https://id.shp.ee/"), null)
   assert.equal(shopeeVideoIdFromLink("https://sv.shopee.co.id/share-video/oEOkmXh7CgBBFqAhAAAAAA==?c=share_web"), "oEOkmXh7CgBBFqAhAAAAAA==")
-  assert.equal(lengthNote(11.666), "Length from Shopee: 11.7 s, check with the file")
+  assert.equal(metaLine({ source: "SHOPEE", durationSec: 11.666, width: null, height: null, isAd: null, views: null, likes: null }), "11.7 s")
 })
 
 test("Shopee Video links pass the Shopee link check; product rules stay", () => {
@@ -63,4 +63,60 @@ test("readLink: OFF without a reader, FOUND, FAILED with the reader's reason, FA
   assert.deepEqual(await readLink("https://id.shp.ee/x1", { reader: "https://reader.example.test/", fetchImpl: refused }), { state: "FAILED", reason: "Not allowed." })
   const offline = (async () => { throw new TypeError("Failed to fetch") }) as unknown as typeof fetch
   assert.equal((await readLink("https://id.shp.ee/x1", { reader: "https://reader.example.test/", fetchImpl: offline })).state, "FAILED")
+})
+
+// Link-only scoring (17 Dec 2026). The caption is written for the test.
+const TT = { platform: "TIKTOK", kind: "tiktok-video", finalUrl: "https://www.tiktok.com/@sample.creator/video/7400000000000000123", videoId: "7400000000000000123",
+  creator: "sample.creator", caption: "Calm skin in 7 days #himalayaid #himalayaneem @himalayaid", durationSec: 138, likes: 321, thumbnail: null,
+  width: 576, height: 1024, ratio: "540p", isAd: true, createTime: "2025-12-17T00:00:00.000Z", stats: { views: 6789, likes: 321, comments: 45, shares: 12 } }
+const TT_LINK = "https://vt.tiktok.com/ZSsample1/"
+
+test("parseReading keeps size, ad flag and stats; metaOf gives the link facts", () => {
+  const r = parseReading(TT)!
+  assert.deepEqual([r.width, r.height, r.ratio, r.isAd], [576, 1024, "540p", true])
+  assert.deepEqual(r.stats, { views: 6789, likes: 321, comments: 45, shares: 12 })
+  assert.deepEqual(metaOf(r), { source: "TIKTOK", durationSec: 138, width: 576, height: 1024, isAd: true, views: 6789, likes: 321 })
+  assert.equal(metaLine(metaOf(r)!, r.ratio), "138 s, 576 x 1024 (540p)")
+  // Half a size is no size. An old answer without the new fields still reads.
+  assert.deepEqual([parseReading({ ...TT, width: 576, height: 0 })!.width, parseReading({ ...TT, width: 576, height: 0 })!.height], [null, null])
+  assert.equal(parseReading(READING)!.stats, null)
+  assert.equal(metaOf(parseReading({ ...READING, kind: "shopee-product" })), null)
+  assert.deepEqual(metaOf(parseReading(READING)), { source: "SHOPEE", durationSec: 11.7, width: null, height: null, isAd: null, views: null, likes: 3 })
+})
+
+test("no file: length, vertical and resolution are scored from TikTok; isAd is the ad label", () => {
+  const fromLink = metaOf(parseReading(TT))
+  const res = runChecks({ durationSec: 0, width: 0, height: 0, caption: TT.caption, platform: "TIKTOK", link: TT_LINK, commercialToggle: false, fileAttached: false, fromLink }, PRODUCTS)
+  const by = Object.fromEntries(res.checks.map((c) => [c.key, c]))
+  assert.deepEqual([by.duration.points, by.duration.source], [20, "From TikTok"])
+  assert.deepEqual([by.vertical.state, by.vertical.source], ["PASS", "From TikTok"])
+  assert.deepEqual([by.resolution.state, by.resolution.points, by.resolution.source], ["PARTIAL", 3, "From TikTok"])
+  assert.match(by.resolution.detail, /576 px short side, as TikTok serves it/)
+  assert.deepEqual([by.adLabel.pass, by.adLabel.source], [true, "From TikTok"])
+  assert.equal(by.words.pass, false)
+  assert.ok(!res.checks.some((c) => c.state === "WAITING"))
+  assert.equal(res.status, "NEEDS_REVIEW") // the restricted word holds it for a person
+  assert.ok(res.score > 0)
+})
+
+test("no file, Shopee without a frame size: length from Shopee, vertical and resolution wait", () => {
+  const fromLink = metaOf(parseReading(READING))
+  const res = runChecks({ durationSec: 0, width: 0, height: 0, caption: "x #himalayaid", platform: "SHOPEE", link: "https://id.shp.ee/94dy5ry6", commercialToggle: false, fileAttached: false, fromLink }, PRODUCTS)
+  const by = Object.fromEntries(res.checks.map((c) => [c.key, c]))
+  assert.deepEqual([by.duration.state, by.duration.source], ["FAIL", "From Shopee"]) // 11.7 s is under 15 s
+  assert.equal(by.vertical.state, "WAITING")
+  assert.match(by.vertical.detail, /^Shopee did not share this\. Upload the file/)
+  assert.equal(res.status, "NOT_USED")
+})
+
+test("with a file the file wins; a different link value is named", () => {
+  const fromLink = metaOf(parseReading(TT))
+  const res = runChecks({ durationSec: 40, width: 1080, height: 1920, caption: "", platform: "TIKTOK", link: TT_LINK, commercialToggle: false, fromLink }, PRODUCTS)
+  const by = Object.fromEntries(res.checks.map((c) => [c.key, c]))
+  assert.equal(by.duration.source, "From the video file")
+  assert.match(by.duration.detail, /^40 s\..* TikTok says 138 s\.$/)
+  assert.deepEqual([by.resolution.points, by.resolution.source], [10, "From the video file"])
+  assert.match(by.resolution.detail, /TikTok says 576 x 1024\.$/)
+  const same = runChecks({ durationSec: 138.2, width: 576, height: 1024, caption: "", platform: "TIKTOK", link: TT_LINK, commercialToggle: false, fromLink }, PRODUCTS)
+  assert.ok(!same.checks.some((c) => /TikTok says/.test(c.detail)))
 })

@@ -1,6 +1,8 @@
 // The "Check a video" flow, shared by #/videos (team) and #/creator/upload (creator, simpler).
-// Link first: a TikTok video link fills the caption and creator from oEmbed. A Shopee Video link does the same through the
-// link reader when one is set (17 Dec 2026). Then the file, the caption and the toggle.
+// Link first: the link reader (built in, 17 Dec 2026) reads a TikTok or Shopee Video link and fills the creator, caption,
+// length, frame size and the ad flag. The live result runs at once, without a file: length, vertical and resolution are
+// scored "From TikTok" or "From Shopee". A file is optional: it adds the face tag and frames, and its values take over
+// for the file checks. When the reader fails the manual flow stays: caption by hand, then the file.
 // A creator who is not in the database can be added inline ("Add @handle as a new creator", 17 Dec 2026).
 // Results update while typing (runChecks in the browser); "Check content" stores the result with the checkVideo mutation.
 // The face detector (lib/face.ts, lazy) tags face or faceless from the file. It does not change the score.
@@ -11,6 +13,7 @@ import { Button, Field, Grid, Panel, Pill, SearchInput, Switch, toast } from "@/
 import { useGql, useGqlMutation } from "@/gql/client"
 import type { Tier, VideoStatus } from "@/gql/types"
 import { runChecks } from "@/lib/checks"
+import { FILE_OPTIONAL_NOTE, metaOf } from "@/lib/link-reader"
 import type { TiktokLookup } from "@/lib/tiktok"
 import type { FaceTag, TiktokVideo } from "@/store/types"
 import type { SampleVideo } from "@/lib/samples"
@@ -74,6 +77,9 @@ export function VideoChecker({ variant, platform, affiliateId, creatorHandle, on
     // Fill the caption unless the person already wrote their own. It stays editable.
     setCaption((c) => (!c.trim() || c === autoCaption.current ? (autoCaption.current = readCaption) : c))
   }, [readCaption])
+  // The link facts: TikTok first (TikTok tab, or the TikTok link in Both), then the Shopee Video reading.
+  const linkMeta = useMemo(() => metaOf(lookup.state === "FOUND" ? lookup.reading : null) ?? metaOf(shopeeVideo), [lookup, shopeeVideo])
+  const ready = !!picked || !!linkMeta
   const tiktokHandle = lookup.state === "FOUND" ? lookup.handle : ""
   const handle = tiktokHandle || shopeeVideo?.creator || ""
   const match = useGql<{ affiliateByHandle: Who | null }>(BY_HANDLE, { handle }, { enabled: !!handle })
@@ -97,9 +103,11 @@ export function VideoChecker({ variant, platform, affiliateId, creatorHandle, on
   }, [picked])
 
   const live = useMemo(() => runChecks({
-    durationSec: picked?.info.durationSec ?? 0, width: picked?.info.width ?? 0, height: picked?.info.height ?? 0,
+    durationSec: picked?.info.durationSec ?? linkMeta?.durationSec ?? 0, width: picked?.info.width ?? 0, height: picked?.info.height ?? 0,
     caption, platform, link, tiktokLink: platform === "BOTH" ? tiktokLink : null, commercialToggle: commercial, tiktok: lookup, shopee,
-  }, PRODUCTS), [picked, caption, platform, link, tiktokLink, commercial, lookup, shopee])
+    // No file: the link facts score the file checks. With a file: the file wins and a different link value is named.
+    fileAttached: picked ? true : linkMeta ? false : undefined, fromLink: linkMeta,
+  }, PRODUCTS), [picked, caption, platform, link, tiktokLink, commercial, lookup, shopee, linkMeta])
 
   const read = async (job: Promise<PickedVideo>, sample?: SampleVideo) => {
     setReading(true); setReadError(null)
@@ -122,21 +130,23 @@ export function VideoChecker({ variant, platform, affiliateId, creatorHandle, on
   const reset = () => { setPicked(null); setCaption(""); setLink(""); setTiktokLink(""); setCommercial(false); setReadError(null); setWho(null); setAdding(null); autoCaption.current = ""; autoWho.current = null }
 
   const submit = async () => {
-    if (!picked) return
+    if (!ready) return
     try {
       // The face tag is stored with the video. Wait a little for a detector that is still working.
       setWaiting(true)
       const faceTag = face.state === "done" ? face.tag
         : faceJob.current ? await Promise.race([faceJob.current, new Promise<null>((r) => window.setTimeout(() => r(null), FACE_WAIT_MS))]) : null
       setWaiting(false)
+      const file = picked
+        ? { fileName: picked.fileName, durationSec: picked.info.durationSec, width: picked.info.width, height: picked.info.height, frames: picked.info.frames.filter(Boolean), fileAttached: true }
+        : { fileName: "", durationSec: linkMeta?.durationSec ?? 0, width: linkMeta?.width ?? 0, height: linkMeta?.height ?? 0, frames: [], fileAttached: false }
       const res = await save.mutateAsync({ input: {
         affiliateId: variant === "creator" ? affiliateId ?? null : who?.id ?? null,
-        fileName: picked.fileName, durationSec: picked.info.durationSec, width: picked.info.width, height: picked.info.height,
-        frames: picked.info.frames.filter(Boolean), caption, platform, link: link.trim(),
+        ...file, caption, platform, link: link.trim(),
         tiktokLink: platform === "BOTH" ? tiktokLink.trim() : null, commercialToggle: commercial,
-        faceTag, tiktokVideo: toTiktokVideo(lookup),
+        faceTag, tiktokVideo: toTiktokVideo(lookup), fromLink: linkMeta,
       } })
-      rememberFile(res.checkVideo.id, picked.url)
+      if (picked) rememberFile(res.checkVideo.id, picked.url)
       toast(variant === "creator" ? "Video sent. Your score is saved." : `Checked and added to the queue: score ${res.checkVideo.score}%`)
       onSaved?.(res.checkVideo)
       if (variant === "team") reset()
@@ -172,17 +182,17 @@ export function VideoChecker({ variant, platform, affiliateId, creatorHandle, on
       onFile={(f) => read(pickFile(f))} onSample={(s) => read(pickSample(s), s)} /></div>
     <Switch label="Commercial content label" hint="On when the post uses the platform's commercial content toggle. Counts as the ad label." checked={commercial} onChange={(e) => setCommercial(e.target.checked)} />
     <div className="vf-foot">
-      <span className="muted text-xs">{waiting ? "Finishing the face check." : picked ? (team ? (who ? `Saved for @${who.handle}` : "No creator chosen. You can still check it.") : sent ? "Sent. Clear to check another video." : "Ready to send") : "Pick a video, then press Check content."}</span>
+      <span className="muted text-xs" data-foot-note>{waiting ? "Finishing the face check." : ready ? (team ? (who ? `Saved for @${who.handle}.` : "No creator chosen. You can still check it.") + (picked ? "" : ` ${FILE_OPTIONAL_NOTE}`) : sent ? "Sent. Clear to check another video." : picked ? "Ready to send" : `Ready to send. ${FILE_OPTIONAL_NOTE}`) : "Paste the video link or pick a video, then press Check content."}</span>
       <div className="flex gap-2">
         {(picked || caption || link || tiktokLink) && <Button variant="ghost" onClick={reset}>Clear</Button>}
-        <Button variant="primary" icon={CircleCheck} disabled={!picked || save.isPending || waiting || sent || (!team && !affiliateId)} onClick={submit}>{!team && sent ? "Sent" : "Check content"}</Button>
+        <Button variant="primary" icon={CircleCheck} disabled={!ready || save.isPending || waiting || sent || (!team && !affiliateId)} onClick={submit}>{!team && sent ? "Sent" : "Check content"}</Button>
       </div>
     </div>
   </div>
 
   const result = <div className="grid gap-4">
-    <ScoreCard score={live.score} status={live.status} checks={live.checks} pending={!picked} />
-    <CheckList checks={live.checks} caption={caption} pendingFile={!picked} label="Live check results"><FaceTagRow run={face} /></CheckList>
+    <ScoreCard score={live.score} status={live.status} checks={live.checks} pending={!ready} />
+    <CheckList checks={live.checks} caption={caption} pendingFile={!ready} label="Live check results"><FaceTagRow run={face} /></CheckList>
   </div>
 
   if (!team) return <div className="grid gap-3" data-tour={tour}>

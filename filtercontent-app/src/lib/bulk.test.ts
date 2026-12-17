@@ -1,7 +1,7 @@
 // Bulk check tests. Run: npm test.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { checkBulkRow, exampleRows, failedLabels, parseBulk, parsePlatform, parseSeconds, rowToCells, splitLinks } from "./bulk.ts"
+import { checkBulkRow, exampleRows, failedLabels, mapLimit, needsReading, parseBulk, parsePlatform, parseSeconds, rowToCells, splitLinks } from "./bulk.ts"
 import { PRODUCTS } from "../store/products.ts"
 
 test("platform and seconds", () => {
@@ -55,4 +55,23 @@ test("example rows: one of each result, and they round-trip through CSV cells", 
   assert.deepEqual(res, ["NEEDS_REVIEW", "NEEDS_REVIEW", "NEEDS_REVIEW", "NEEDS_REVIEW", "NOT_USED"])
   const back = parseBulk(ex.map(rowToCells).map((c) => c.map((x) => `"${x}"`).join(",")).join("\n")).rows
   assert.deepEqual(back.map((r) => [r.creator, r.platform, r.link, r.tiktokLink, r.durationSec]), ex.map((r) => [r.creator, r.platform, r.link, r.tiktokLink, r.durationSec]))
+})
+
+test("link reader in bulk: which rows are read, and at most 2 links at a time in order", async () => {
+  assert.equal(needsReading({ creator: "a", caption: "", durationSec: 30 }), true)
+  assert.equal(needsReading({ creator: "a", caption: "x", durationSec: null }), true)
+  assert.equal(needsReading({ creator: "", caption: "x", durationSec: 30 }), true)
+  assert.equal(needsReading({ creator: "a", caption: "x", durationSec: 30 }), false)
+  let open = 0, most = 0
+  const out = await mapLimit([5, 1, 4, 2, 3], 2, async (n) => { open++; most = Math.max(most, open); await new Promise((r) => setTimeout(r, n)); open--; return n * 10 })
+  assert.deepEqual(out, [50, 10, 40, 20, 30])
+  assert.equal(most, 2)
+  assert.deepEqual(await mapLimit([], 2, async (n: number) => n), [])
+})
+
+test("a bulk row with link facts scores the file checks from the link", () => {
+  const r = checkBulkRow({ n: 1, creator: "a", platform: "TIKTOK", link: "https://vt.tiktok.com/ZSsample1/", tiktokLink: null, caption: "Sample #himalayaid", durationSec: 70,
+    fromLink: { source: "TIKTOK", durationSec: 70, width: 1080, height: 1920, isAd: false, views: null, likes: null } }, PRODUCTS)
+  assert.ok(!r.checks.some((c) => c.state === "WAITING"))
+  assert.equal(r.checks.find((c) => c.key === "vertical")!.source, "From TikTok")
 })

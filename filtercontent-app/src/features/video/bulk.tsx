@@ -3,12 +3,17 @@
 // and so does the length unless duration_sec is given. Creators who are not in the database are added after one
 // confirmation for the whole batch (addCreators). Rows are saved with checkVideos. Each result opens the reviewer drawer,
 // where the file can be attached later to finish the file checks.
+// Link reader (17 Dec 2026): a row with no caption, length or creator is read from its link first, 2 links at a time.
+// The reader fills the empty cells only, and its length and frame size score the file checks ("From TikTok").
 import { useMemo, useRef, useState } from "react"
 import { CircleCheck, Download, FileText, ListCheck, Plus, Upload, X } from "@/components/icons"
 import { Button, Dialog, EmptyState, Input, Notice, Panel, Pill, RowHint, Select, Table, Tabs, toast, Truncate, type Column } from "@/components/ui"
 import { gql, useGql, useGqlMutation } from "@/gql/client"
 import type { Platform, VideoStatus } from "@/gql/types"
-import { BULK_MAX_ROWS, checkBulkRow, exampleRows, failedLabels, parseBulk, TEMPLATE_ROWS, type BulkProblem, type BulkRow } from "@/lib/bulk"
+import { BULK_MAX_ROWS, checkBulkRow, exampleRows, failedLabels, mapLimit, needsReading, parseBulk, READ_AT_ONCE, TEMPLATE_ROWS, type BulkProblem, type BulkRow } from "@/lib/bulk"
+import { metaOf, readerUrl, readLink, shopeeVideoLinkKind } from "@/lib/link-reader"
+import { tiktokVideoLinkKind } from "@/lib/tiktok"
+import { isRegisteredLink } from "./use-shopee"
 import { downloadCsv } from "@/lib/csv"
 import { PLATFORM_LABEL, VIDEO_STATUS_LABEL } from "@/lib/format"
 import { PRODUCTS } from "@/store/products"
@@ -22,7 +27,8 @@ const ADD_MANY = /* GraphQL */ `mutation AddCreators($inputs: [NewCreatorInput!]
 const CHECK_MANY = /* GraphQL */ `mutation CheckVideos($inputs: [VideoInput!]!) { checkVideos(inputs: $inputs) { id } }`
 const RESULTS = /* GraphQL */ `query BulkResults { videos { id score status checks { key label state } } }`
 
-type Draft = Omit<BulkRow, "n"> & { key: number }
+type Draft = Omit<BulkRow, "n"> & { key: number; readFrom?: "TIKTOK" | "SHOPEE" }
+type Ready = Draft & { n: number }
 type Result = { videoId: string; row: Draft & { n: number }; isNew: boolean }
 type Live = { id: string; score: number; status: VideoStatus; checks: { key: string; label: string; state: string }[] }
 type Source = "ROWS" | "PASTE" | "UPLOAD"
@@ -36,10 +42,11 @@ export function BulkCheck({ platform, onOpen }: { platform: Platform; onOpen: (v
   const [rows, setRows] = useState<Draft[]>(() => [blank(platform)])
   const [paste, setPaste] = useState("")
   const [problems, setProblems] = useState<BulkProblem[]>([])
-  const [confirm, setConfirm] = useState<{ handles: { handle: string; platform: Platform }[]; known: Map<string, string> } | null>(null)
+  const [confirm, setConfirm] = useState<{ handles: { handle: string; platform: Platform }[]; known: Map<string, string>; ready: Ready[] } | null>(null)
   const [agency, setAgency] = useState(NO_AGENCY)
   const [results, setResults] = useState<Result[]>([])
   const [busy, setBusy] = useState(false)
+  const [readingLinks, setReadingLinks] = useState<{ done: number; total: number } | null>(null)
   const file = useRef<HTMLInputElement>(null)
   const addMany = useGqlMutation<{ addCreators: { id: string; handle: string }[] }>(ADD_MANY)
   const checkMany = useGqlMutation<{ checkVideos: { id: string }[] }>(CHECK_MANY)
@@ -63,9 +70,40 @@ export function BulkCheck({ platform, onOpen }: { platform: Platform; onOpen: (v
     setRows(exampleRows(known).map(draftOf)); setProblems([]); setSource("ROWS")
   }
 
-  // Step 1: find the creators. Unknown handles wait for one confirmation.
+  // Step 0: read the links of rows that miss the caption, the length or the creator. Fills empty cells only.
+  const readRows = async (list: Draft[]): Promise<Draft[]> => {
+    if (!readerUrl()) return list
+    const linkOf = (r: Draft) => (r.platform === "BOTH" && r.tiktokLink && tiktokVideoLinkKind(r.tiktokLink) ? r.tiktokLink : r.link).trim()
+    const readable = (r: Draft) => { const l = linkOf(r); return !r.fromLink && needsReading(r) && !!l && !isRegisteredLink(l) && (!!tiktokVideoLinkKind(l) || !!shopeeVideoLinkKind(l)) }
+    const todo = list.filter(readable)
+    if (!todo.length) return list
+    let done = 0
+    setReadingLinks({ done, total: todo.length })
+    const read = await mapLimit(todo, READ_AT_ONCE, async (r) => {
+      const res = await readLink(linkOf(r)).catch(() => null)
+      setReadingLinks({ done: ++done, total: todo.length })
+      return res?.state === "FOUND" ? res.reading : null
+    })
+    setReadingLinks(null)
+    const byKey = new Map(todo.map((r, i) => [r.key, read[i]]))
+    const next = list.map((r) => {
+      const got = byKey.get(r.key)
+      if (!got) return r
+      return { ...r, creator: r.creator.trim() || got.creator || "", caption: r.caption.trim() ? r.caption : got.caption ?? "",
+        durationSec: r.durationSec ?? got.durationSec, fromLink: metaOf(got), readFrom: got.platform }
+    })
+    const ok = read.filter(Boolean).length
+    toast(`Read ${ok} of ${todo.length} ${todo.length === 1 ? "link" : "links"}${ok < todo.length ? ". The rest stay as typed." : "."}`)
+    setRows((cur) => cur.map((r) => next.find((x) => x.key === r.key) ?? r))
+    return next
+  }
+
+  // Step 1: read the links, then find the creators. Unknown handles wait for one confirmation.
   const start = async () => {
-    const ready = filled.map((r, i) => ({ ...r, n: i + 1, creator: r.creator.trim().replace(/^@/, "").toLowerCase() }))
+    setBusy(true)
+    const list = await readRows(filled).catch(() => filled)
+    setBusy(false)
+    const ready = list.map((r, i) => ({ ...r, n: i + 1, creator: r.creator.trim().replace(/^@/, "").toLowerCase() }))
     const missing = ready.filter((r) => !r.creator)
     if (missing.length) { setProblems(missing.map((r) => ({ n: r.n, message: `Row ${r.n}: add the creator handle.` }))); return }
     setBusy(true)
@@ -74,20 +112,20 @@ export function BulkCheck({ platform, onOpen }: { platform: Platform; onOpen: (v
       const found = await gql<{ affiliatesByHandles: { id: string; handle: string }[] }>(KNOWN, { handles })
       const known = new Map(found.affiliatesByHandles.map((a) => [a.handle.toLowerCase(), a.id]))
       const unknown = handles.filter((h) => !known.has(h)).map((h) => ({ handle: h, platform: ready.find((r) => r.creator === h)!.platform }))
-      if (unknown.length) { setConfirm({ handles: unknown, known }); setBusy(false); return }
-      await finish(known, new Set())
+      if (unknown.length) { setConfirm({ handles: unknown, known, ready }); setBusy(false); return }
+      await finish(known, new Set(), ready)
     } catch (e) { setBusy(false); toast(e instanceof Error ? e.message : "The bulk check could not run.") }
   }
 
   // Step 2: add the new creators (after the confirmation), then save every row with checkVideos.
-  const finish = async (known: Map<string, string>, created: Set<string>) => {
+  const finish = async (known: Map<string, string>, created: Set<string>, ready: Ready[]) => {
     setBusy(true)
     try {
-      const ready = filled.map((r, i) => ({ ...r, n: i + 1, creator: r.creator.trim().replace(/^@/, "").toLowerCase() }))
       const res = await checkMany.mutateAsync({ inputs: ready.map((r) => ({
         affiliateId: known.get(r.creator) ?? null, fileName: "", durationSec: r.durationSec ?? 0, width: 0, height: 0, frames: [],
         caption: r.caption, platform: r.platform, link: r.link.trim(), tiktokLink: r.platform === "BOTH" ? (r.tiktokLink ?? "").trim() : null,
-        commercialToggle: false, fileAttached: false,
+        commercialToggle: false, fileAttached: false, fromLink: r.fromLink ?? null,
+        tiktokVideo: r.readFrom === "TIKTOK" && r.creator ? { state: "FOUND", handle: r.creator, authorName: null, thumbnailUrl: null } : null,
       })) })
       setResults(res.checkVideos.map((v, i) => ({ videoId: v.id, row: ready[i], isNew: created.has(ready[i].creator) })))
       toast(`Checked ${res.checkVideos.length} ${res.checkVideos.length === 1 ? "row" : "rows"}. Results are below and in the queue.`)
@@ -102,7 +140,7 @@ export function BulkCheck({ platform, onOpen }: { platform: Platform; onOpen: (v
       const known = new Map(confirm.known)
       res.addCreators.forEach((a) => known.set(a.handle.toLowerCase(), a.id))
       setConfirm(null)
-      await finish(known, new Set(confirm.handles.map((h) => h.handle)))
+      await finish(known, new Set(confirm.handles.map((h) => h.handle)), confirm.ready)
     } catch { /* the error shows in the dialog */ }
   }
 
@@ -170,7 +208,7 @@ export function BulkCheck({ platform, onOpen }: { platform: Platform; onOpen: (v
         </>}
         {problems.length > 0 && <Notice tone="warning"><span data-bulk-problems={problems.length}>{problems.slice(0, 4).map((p) => p.message).join(" ")}{problems.length > 4 ? ` And ${problems.length - 4} more.` : ""}</span></Notice>}
         <div className="vf-foot">
-          <span className="muted text-xs">{filled.length ? `${filled.length} ${filled.length === 1 ? "row" : "rows"} ready. No file yet: vertical and resolution wait for the file, and so does the length without seconds.` : "Add rows, paste them, or upload a CSV."}</span>
+          <span className="muted text-xs" data-bulk-note>{readingLinks ? `Reading links: ${readingLinks.done} of ${readingLinks.total}.` : filled.length ? `${filled.length} ${filled.length === 1 ? "row" : "rows"} ready. Rows without a caption or seconds are read from their TikTok or Shopee link first. Checks the link cannot answer wait for the file.` : "Add rows, paste them, or upload a CSV."}</span>
           <Button variant="primary" icon={CircleCheck} disabled={!filled.length || busy} onClick={start} data-bulk-run>Check {filled.length || ""} {filled.length === 1 ? "row" : "rows"}</Button>
         </div>
       </div>

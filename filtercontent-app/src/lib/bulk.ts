@@ -4,6 +4,7 @@
 import type { Check, Platform, Product } from "../store/types"
 import { parseCsv } from "./csv.ts"
 import { isWaiting, runChecks, type VideoCheckResult } from "./checks.ts"
+import type { LinkMeta } from "./link-reader.ts"
 
 export const BULK_COLUMNS = ["creator", "platform", "link", "caption", "duration_sec"] as const
 export const BULK_MAX_ROWS = 500
@@ -19,6 +20,23 @@ export interface BulkRow {
   tiktokLink: string | null
   caption: string
   durationSec: number | null
+  /** What the link reader read for this row (17 Dec 2026). Scores the length, vertical and resolution without a file. */
+  fromLink?: LinkMeta | null
+}
+
+/** The link readers in the bulk check run this many at a time. */
+export const READ_AT_ONCE = 2
+
+/** A row the reader should read: no caption, no length or no creator yet. */
+export const needsReading = (r: Pick<BulkRow, "caption" | "durationSec" | "creator">) => !r.caption.trim() || r.durationSec === null || !r.creator.trim()
+
+/** Runs `fn` over the items, at most `limit` at a time, and keeps the order. */
+export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, i: number) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length)
+  let next = 0
+  const worker = async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i], i) } }
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker))
+  return out
 }
 
 export interface BulkProblem { n: number; message: string }
@@ -83,7 +101,7 @@ export const parseBulk = (text: string) => rowsFromCells(parseCsv(text))
 export function checkBulkRow(row: BulkRow, products: Product[]): VideoCheckResult {
   return runChecks({
     durationSec: row.durationSec ?? 0, width: 0, height: 0, caption: row.caption, platform: row.platform,
-    link: row.link, tiktokLink: row.tiktokLink, commercialToggle: false, fileAttached: false,
+    link: row.link, tiktokLink: row.tiktokLink, commercialToggle: false, fileAttached: false, fromLink: row.fromLink ?? null,
   }, products)
 }
 

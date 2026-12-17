@@ -19,6 +19,7 @@ export const VIDEO_FIELDS = /* GraphQL */ `
     reviewerChecklist { productVisible packInFirst3s face }
     faceTag { result framesWithFace framesChecked }
     tiktokVideo { state handle authorName thumbnailUrl }
+    fromLink { source durationSec width height isAd views likes }
     affiliate { id handle name tier }
     product { id name short }
   }

@@ -1,16 +1,18 @@
 // TikTok video links and the public oEmbed endpoint (https://www.tiktok.com/oembed?url=..., CORS *, GET only).
 // The creator's own video link is the official one: the product is attached through the yellow cart.
 // Pure helpers plus one fetch. Tested by src/lib/checks.test.ts with a mocked fetch.
+import type { LinkReading } from "./link-reader.ts"
 
 /** What the link field knows about a TikTok video link. */
 export type TiktokLookup =
   | { state: "IDLE" }
   | { state: "LOADING" }
-  | { state: "FOUND"; handle: string; authorName: string; title: string; thumbnailUrl: string }
+  /** `reading`: the link reader's full answer (length, size, ad flag, stats). Missing when the answer came from oEmbed. */
+  | { state: "FOUND"; handle: string; authorName: string; title: string; thumbnailUrl: string; reading?: LinkReading }
   /** TikTok answered, but without the creator or the caption (common today). The video is not confirmed. videoId comes from embed_product_id. */
   | { state: "LIMITED"; videoId: string }
-  /** Offline, blocked, or an error from TikTok. */
-  | { state: "FAILED" }
+  /** Offline, blocked, or an error from TikTok or the link reader. */
+  | { state: "FAILED"; reason?: string }
 
 export const TIKTOK_SHORT_HOSTS = ["vt.tiktok.com", "vm.tiktok.com"]
 

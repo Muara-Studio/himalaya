@@ -17,6 +17,7 @@ node tools/check.mjs  http://127.0.0.1:3048/filtercontent/ <outDir> [routes...] 
 node tools/check-flows.mjs http://127.0.0.1:3048/filtercontent/ <outDir>           # tour, drawer, CSV, bulk approve, reject, Desha 17 upload, reset
 node tools/check-claims.mjs http://127.0.0.1:3048/filtercontent/ <outDir>          # claim conflict and resolve, evidence upload, QR and agency view, expired, fee totals
 node tools/check-bulk.mjs http://127.0.0.1:3048/filtercontent/ <outDir> [readerUrl] # Shopee Video link, new creator, bulk check, attach file, CSV (17 Dec)
+node tools/check-link.mjs http://127.0.0.1:3048/filtercontent/ <outDir> [tiktokLink] [handle]  # link-only scoring through the live reader, no file (17 Dec)
 node tools/proof-shots.mjs http://127.0.0.1:3048/filtercontent/ <outDir> <video> [readerUrl]  # deck proof screenshots, 1440 x 900
 ```
 Add `?tour=off` to a hash URL (`#/videos?tour=off`) to stop the first-visit tour, or set `localStorage["hcf:tour-seen"]`.
@@ -57,16 +58,18 @@ src/
   lib/format.ts         numbers, Rupiah, dates, labels
   lib/csv.ts            downloadCsv(), parseCsv()
   lib/bulk.ts           bulk check rows: parseBulk(), checkBulkRow() (no file: WAITING checks), failedLabels(), exampleRows(); tests in bulk.test.ts
-  lib/link-reader.ts    link reader client: readerUrl() (Settings or VITE_LINK_READER_URL), readLink(), parseReading(), Shopee Video link kinds; tests in link-reader.test.ts
+  lib/link-reader.ts    link reader client: readerUrl() (Settings or VITE_LINK_READER_URL), readLink(), parseReading(), metaOf() (the link facts that score
+                        length, vertical and resolution without a file, runChecks `fromLink`), Shopee Video link kinds; tests in link-reader.test.ts
 features/video/bulk.tsx         "Bulk check" panel (#/videos?mode=bulk)
 features/video/new-creator.tsx  "Add @handle as a new creator" inline form
 features/video/use-shopee.ts    link reader lookup for Shopee Video links
+features/video/use-tiktok.ts    TikTok lookup: link reader first (full and vt/vm links), oEmbed fallback for full links; lookupTiktok()
   pages/                one file per route (stubs marked STUB at the top)
 public/fonts            Inter (OFL)
 public/models           MediaPipe vision wasm + loader (from @mediapipe/tasks-vision 1.4.0) and blaze_face_short_range.tflite, about 15.3 MB
 public/samples          sample-10s.mp4 (1080x1920), sample-30s.mp4 (1080x1920), sample-75s.mp4 (1920x1080)
 tools/                  make-samples.sh, check*.mjs, proof-shots.mjs
-tools/link-reader/      Cloudflare Worker (not deployed), parse.js + tests, local.mjs, README with deploy steps
+tools/link-reader/      Cloudflare Worker himalaya-link-reader (live, built in with .env.production), parse.js + tests, local.mjs, README
 ```
 
 ## Add or build a page

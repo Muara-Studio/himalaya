@@ -3,7 +3,7 @@
 // Each check has a maximum (weight) and earned points (points). Length, resolution and hashtags can earn part of their points.
 import type { Check, CheckState, FaceTag, Platform, Product, VideoStatus } from "../store/types"
 import { handleFromVideoLink, tiktokVideoLinkKind, type TiktokLookup } from "./tiktok.ts"
-import { shopeeVideoIdFromLink, shopeeVideoLinkKind, type ReaderLookup } from "./link-reader.ts"
+import { FILE_OPTIONAL_NOTE, shopeeVideoIdFromLink, shopeeVideoLinkKind, type LinkMeta, type ReaderLookup } from "./link-reader.ts"
 export { LIVE_SYSTEM_NOTE } from "./tiktok.ts"
 
 export const PASS_MARK = 65
@@ -26,7 +26,9 @@ export const VERTICAL_RATIO = 9 / 16
 export const RATIO_TOLERANCE = 0.06
 
 /** Where each rule is read from. The UI shows it next to every check. */
-export const SOURCES = { file: "From the video file", caption: "From the caption", link: "From the link", reviewer: "Reviewer", faceDetector: "From the video file (on-device face detector)" } as const
+export const SOURCES = { file: "From the video file", caption: "From the caption", link: "From the link", reviewer: "Reviewer", faceDetector: "From the video file (on-device face detector)", tiktok: "From TikTok", shopee: "From Shopee" } as const
+/** "From TikTok" or "From Shopee": the length, vertical and resolution read from the link (17 Dec 2026). */
+export const linkSource = (m: Pick<LinkMeta, "source">) => (m.source === "TIKTOK" ? SOURCES.tiktok : SOURCES.shopee)
 
 /** The plain line used on every page that explains how scoring works. */
 export const RULES_ONLY_LINE = "Scoring uses rules only. The face tag uses a small face detector that runs in this browser."
@@ -277,11 +279,15 @@ export function checkRestrictedWords(caption: string): Check {
   })
 }
 
-export function checkAdLabel(caption: string, commercialToggle: boolean): Check {
+/** `linkAd`: the platform marks the post as an ad (TikTok isAd). It counts as the commercial content label. */
+export function checkAdLabel(caption: string, commercialToggle: boolean, linkAd?: Pick<LinkMeta, "source" | "isAd"> | null): Check {
   const tag = hasTag(caption, "#ad") || hasTag(caption, "#iklan")
-  return allOrNothing(tag || commercialToggle, {
-    key: "adLabel", label: "Ad label", required: false, weight: WEIGHTS.adLabel, source: SOURCES.caption,
-    detail: tag ? "#ad or #iklan found." : commercialToggle ? "Commercial content toggle is on." : "Add #ad or #iklan, or turn on commercial content.",
+  const fromLink = !tag && !commercialToggle && linkAd?.isAd === true
+  return allOrNothing(tag || commercialToggle || fromLink, {
+    key: "adLabel", label: "Ad label", required: false, weight: WEIGHTS.adLabel, source: fromLink ? linkSource(linkAd!) : SOURCES.caption,
+    detail: tag ? "#ad or #iklan found." : commercialToggle ? "Commercial content toggle is on."
+      : fromLink ? `${linkAd!.source === "TIKTOK" ? "TikTok" : "Shopee"} marks this post as an ad (commercial content label).`
+      : "Add #ad or #iklan, or turn on commercial content.",
   })
 }
 
@@ -306,6 +312,19 @@ export interface VideoCheckInput {
    * the length. Leave it out (or true) for a real file.
    */
   fileAttached?: boolean
+  /**
+   * What the link reader read (17 Dec 2026). Without a file it scores the length, vertical and resolution ("From TikTok"
+   * or "From Shopee"); its ad flag counts as the commercial content label. With a file the file values win, and a
+   * different link value is named in the detail.
+   */
+  fromLink?: LinkMeta | null
+}
+
+/** Resolution from the link: the size the platform serves, which is often below the original upload. */
+function linkResolution(m: LinkMeta, name: string, source: string): Check {
+  const c = checkResolution(m.width!, m.height!)
+  const short = Math.min(m.width!, m.height!)
+  return { ...c, source, detail: c.points >= WEIGHTS.resolution ? c.detail : `${short} px short side, as ${name} serves it. Full points from ${RES_FULL_SIDE} px.` }
 }
 
 export interface VideoCheckResult {
@@ -352,15 +371,29 @@ export function runChecks(input: VideoCheckInput, products: Product[]): VideoChe
   const product = match.ok ? match.product : second?.ok ? second.product : read?.ok ? read.product : null
   const noFile = input.fileAttached === false
   const hasLength = Number.isFinite(input.durationSec) && input.durationSec > 0
+  const meta = input.fromLink ?? null
+  const from = meta ? linkSource(meta) : null
+  const name = meta?.source === "TIKTOK" ? "TikTok" : "Shopee"
+  const metaSize = !!(meta?.width && meta.height)
+  const waitDetail = meta ? `${name} did not share this. ${FILE_OPTIONAL_NOTE.replace(" (optional)", "")}` : WAITING_DETAIL
+  // With a file: the file wins. A link value that differs is named, so a person sees both.
+  const both = (c: Check, linkValue: string | null) => (linkValue ? { ...c, detail: `${c.detail} ${name} says ${linkValue}.` } : c)
+  const lenDiff = meta?.durationSec && Math.abs(meta.durationSec - input.durationSec) >= 1 ? `${Math.round(meta.durationSec * 10) / 10} s` : null
+  const sizeDiff = metaSize && (meta!.width !== input.width || meta!.height !== input.height) ? `${meta!.width} x ${meta!.height}` : null
   const checks = [
-    noFile && !hasLength ? waitingCheck(checkDuration(0), "Waiting for the file. Add duration_sec or attach the file.") : checkDuration(input.durationSec),
-    noFile ? waitingCheck(checkVertical(0, 0)) : checkVertical(input.width, input.height),
-    noFile ? waitingCheck(checkResolution(0, 0)) : checkResolution(input.width, input.height),
+    !noFile ? both(checkDuration(input.durationSec), lenDiff)
+      : meta?.durationSec ? { ...checkDuration(meta.durationSec), source: from! }
+      : hasLength ? checkDuration(input.durationSec)
+      : waitingCheck(checkDuration(0), meta ? waitDetail : "Waiting for the file. Add duration_sec or attach the file."),
+    !noFile ? both(checkVertical(input.width, input.height), sizeDiff)
+      : metaSize ? { ...checkVertical(meta!.width!, meta!.height!), source: from! } : waitingCheck(checkVertical(0, 0), waitDetail),
+    !noFile ? both(checkResolution(input.width, input.height), sizeDiff)
+      : metaSize ? linkResolution(meta!, name, from!) : waitingCheck(checkResolution(0, 0), waitDetail),
     ...checkLinks(input.platform, input, products, input.tiktok, input.shopee),
     checkHashtags(input.caption, product, products),
     checkMention(input.caption),
     checkRestrictedWords(input.caption),
-    checkAdLabel(input.caption, input.commercialToggle),
+    checkAdLabel(input.caption, input.commercialToggle, meta),
   ]
   const score = scoreOf(checks)
   const platform = input.platform ?? (match.ok ? match.platform : null)

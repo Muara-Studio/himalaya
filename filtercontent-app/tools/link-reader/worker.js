@@ -1,15 +1,19 @@
-// Link reader for the Himalaya Content Filter demo. A Cloudflare Worker. NOT DEPLOYED: deploy only after Thomas approves.
-// GET /?url=<encoded share link>  ->  JSON { platform, kind, finalUrl, videoId, creator, caption, durationSec, likes, thumbnail }
+// Link reader for the Himalaya Content Filter demo. A Cloudflare Worker, live as himalaya-link-reader (approved by Thomas, 17 Dec 2026).
+// GET /?url=<encoded share link>  ->  JSON { platform, kind, finalUrl, videoId, creator, caption, durationSec, likes, thumbnail,
+//   width, height, ratio, isAd, createTime, stats }
 // It follows up to 5 redirects on an allowlist of Shopee and TikTok hosts only, so it is not an open proxy.
-// Shopee Video: reads __NEXT_DATA__ from the share page. TikTok: resolves the short link, then asks oEmbed.
+// Shopee Video: reads __NEXT_DATA__ from the share page. TikTok: resolves the short link, reads the video page's
+// rehydration JSON (desktop user agent), and asks oEmbed only when the page has no video data.
 // CORS for https://muara-studio.github.io and localhost only. Answers are cached for 10 minutes.
-import { allowedOrigin, allowedUrl, classify, MAX_REDIRECTS, parseShopeeProductHtml, parseShopeeVideoHtml, parseTiktokOembed } from "./parse.js"
+import { allowedOrigin, allowedUrl, classify, cleanTiktokUrl, MAX_REDIRECTS, parseShopeeProductHtml, parseShopeeVideoHtml, parseTiktokHtml, parseTiktokOembed } from "./parse.js"
 
 // The Shopee Video page needs a phone browser user agent to send __NEXT_DATA__. The short-link hosts answer a phone
 // with an app-open page instead of the 301, so short links get a plain client name (tested 17 Dec 2026).
 const PHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 const PLAIN_UA = "LinkReader/1.0 (+content check demo)"
-const uaFor = (url) => (url.hostname === "sv.shopee.co.id" || url.hostname === "shopee.co.id" ? PHONE_UA : PLAIN_UA)
+// The TikTok video page sends its rehydration JSON to a desktop browser user agent (tested 17 Dec 2026).
+const DESKTOP_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+const uaFor = (url) => (url.hostname === "sv.shopee.co.id" || url.hostname === "shopee.co.id" ? PHONE_UA : url.hostname === "www.tiktok.com" ? DESKTOP_UA : PLAIN_UA)
 const CACHE_SECONDS = 600
 const MAX_HTML_BYTES = 2_000_000
 
@@ -38,9 +42,10 @@ async function follow(start) {
       url = next
       continue
     }
-    if (!res.ok) throw new Error(`Upstream answered ${res.status}.`)
+    // A failed page still gives its final URL: the TikTok path can fall back to oEmbed with it.
+    if (!res.ok) return { url: url.toString(), html: "", status: res.status }
     const text = await res.text()
-    return { url: url.toString(), html: text.length > MAX_HTML_BYTES ? text.slice(0, MAX_HTML_BYTES) : text }
+    return { url: url.toString(), html: text.length > MAX_HTML_BYTES ? text.slice(0, MAX_HTML_BYTES) : text, status: res.status }
   }
   throw new Error("Too many redirects.")
 }
@@ -50,13 +55,17 @@ async function read(target) {
   if (done.blocked) return { error: `The link goes to ${done.blocked}, which this reader does not read.`, status: 422 }
   const kind = classify(done.url)
   // The share URL carries tracking values (shareUserId and so on). Only the path is returned.
-  if (kind === "shopee-video") return { body: parseShopeeVideoHtml(done.html, done.url.split("?")[0]) }
-  if (kind === "shopee-product") return { body: parseShopeeProductHtml(done.html, done.url) }
   if (kind === "tiktok-video") {
-    const clean = done.url.split("?")[0]
+    // The tracking values (_d, u_code, share ids) are dropped. The page first, oEmbed when the page has no video data.
+    const page = parseTiktokHtml(done.html, done.url)
+    if (page) return { body: page }
+    const clean = cleanTiktokUrl(done.url)
     const res = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(clean)}`, { headers: { "User-Agent": PLAIN_UA, Accept: "application/json" } })
-    return { body: parseTiktokOembed(res.ok ? await res.json() : {}, clean) }
+    return { body: parseTiktokOembed(res.ok ? await res.json().catch(() => ({})) : {}, clean) }
   }
+  if (done.status >= 400) throw new Error(`Upstream answered ${done.status}.`)
+  if (kind === "shopee-video") return { body: parseShopeeVideoHtml(done.html, done.url.split("?")[0]) }
+  if (kind === "shopee-product") return { body: parseShopeeProductHtml(done.html, done.url.split("?")[0]) }
   return { error: "This link is not a Shopee Video, a Shopee product or a TikTok video.", status: 422 }
 }
 

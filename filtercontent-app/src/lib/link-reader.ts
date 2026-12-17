@@ -1,6 +1,7 @@
-// The link reader: a small server (tools/link-reader/worker.js, not deployed yet) that opens a Shopee or TikTok share link
-// and returns the caption, creator and length. Shopee and TikTok short links send no CORS headers, so a web page cannot
-// read them itself. Without a reader URL the demo says so and the caption stays manual.
+// The link reader: a small server (tools/link-reader/worker.js, live since 17 Dec 2026) that opens a Shopee or TikTok link
+// and returns the caption, creator, length and (TikTok) the frame size, the ad flag and the stats. Shopee and TikTok send
+// no CORS headers, so a web page cannot read them itself. Without a reader URL the demo says so and the caption stays manual.
+// With a reading, the length, vertical and resolution checks are scored from the link, without the file (17 Dec 2026).
 // Pure helpers plus one fetch. Tested by src/lib/link-reader.test.ts (npm test).
 
 export type ReaderKind = "shopee-video" | "shopee-product" | "tiktok-video"
@@ -16,6 +17,47 @@ export interface LinkReading {
   durationSec: number | null
   likes: number | null
   thumbnail: string | null
+  /** Frame size from the platform. TikTok gives it; Shopee did not on 17 Dec 2026. */
+  width: number | null
+  height: number | null
+  /** TikTok's quality name, for example "540p". */
+  ratio: string | null
+  /** TikTok marks the post as an ad (the commercial content label). */
+  isAd: boolean | null
+  createTime: string | null
+  /** Small info only, never scored. */
+  stats: LinkStats | null
+}
+
+export interface LinkStats { views: number | null; likes: number | null; comments: number | null; shares: number | null }
+
+/** What the link says about the video file: scored when there is no file, compared with the file when there is one. */
+export interface LinkMeta {
+  source: "TIKTOK" | "SHOPEE"
+  durationSec: number | null
+  width: number | null
+  height: number | null
+  isAd: boolean | null
+  views: number | null
+  likes: number | null
+}
+
+/** The link facts from a reading. Null when the reading has nothing the checks can use. */
+export function metaOf(r: LinkReading | null | undefined): LinkMeta | null {
+  if (!r || r.kind === "shopee-product") return null
+  const m: LinkMeta = {
+    source: r.platform, durationSec: r.durationSec, width: r.width, height: r.height, isAd: r.isAd,
+    views: r.stats?.views ?? null, likes: r.stats?.likes ?? r.likes,
+  }
+  return m.durationSec || (m.width && m.height) || m.isAd !== null ? m : null
+}
+
+/** "138 s, 576 x 1024 (540p)" from the link facts. */
+export function metaLine(m: LinkMeta, ratio?: string | null): string {
+  const parts: string[] = []
+  if (m.durationSec) parts.push(`${Math.round(m.durationSec * 10) / 10} s`)
+  if (m.width && m.height) parts.push(`${m.width} x ${m.height}${ratio ? ` (${ratio})` : ""}`)
+  return parts.join(", ")
 }
 
 export type ReaderLookup =
@@ -31,8 +73,10 @@ export const READER_STORAGE_KEY = "hcf:link-reader-url"
 
 export const READER_OFF_NOTE = "Shopee does not let a web page read this link directly. In the live system our link reader fills the caption and creator. Paste them here for now."
 
-/** "Length from Shopee: 11.7 s, check with the file" */
-export const lengthNote = (sec: number, from = "Shopee") => `Length from ${from}: ${Math.round(sec * 10) / 10} s, check with the file`
+/** Shown when the link reader could not read the link. The manual flow stays. */
+export const READER_FAILED_NOTE = "Could not read this link. Paste the caption and pick the video file."
+/** The face tag and the frame strip read the file. They never block the score. */
+export const FILE_OPTIONAL_NOTE = "Upload the file to add the face tag and frames (optional)."
 
 const SHOPEE_SHORT_HOSTS = ["id.shp.ee", "shope.ee", "s.shopee.co.id"]
 
@@ -86,6 +130,13 @@ export function validReaderUrl(url: string): boolean {
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null)
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null)
+const side = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 && v < 100000 ? v : null)
+function statsOf(v: unknown): LinkStats | null {
+  if (!v || typeof v !== "object") return null
+  const o = v as Record<string, unknown>
+  const s = { views: num(o.views), likes: num(o.likes), comments: num(o.comments), shares: num(o.shares) }
+  return Object.values(s).some((x) => x !== null) ? s : null
+}
 
 /** Checks the reader's JSON answer. Null when it is not a reading. Thumbnails must be https. */
 export function parseReading(json: unknown): LinkReading | null {
@@ -95,6 +146,7 @@ export function parseReading(json: unknown): LinkReading | null {
   const finalUrl = str(o.finalUrl)
   if (!kind || !finalUrl) return null
   const thumb = str(o.thumbnail)
+  const width = side(o.width), height = side(o.height)
   return {
     platform: kind === "tiktok-video" ? "TIKTOK" : "SHOPEE",
     kind, finalUrl,
@@ -104,6 +156,12 @@ export function parseReading(json: unknown): LinkReading | null {
     durationSec: num(o.durationSec),
     likes: num(o.likes),
     thumbnail: thumb && /^https:\/\//i.test(thumb) ? thumb : null,
+    width: width && height ? width : null,
+    height: width && height ? height : null,
+    ratio: str(o.ratio),
+    isAd: typeof o.isAd === "boolean" ? o.isAd : null,
+    createTime: str(o.createTime),
+    stats: statsOf(o.stats),
   }
 }
 

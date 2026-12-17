@@ -34,9 +34,11 @@ for (const width of [1440, 390]) {
   const builtIn = await page.locator('[data-shopee-lookup="found"]').count() > 0
   expect(`[${width}] reader ${builtIn ? "built in, filled" : "off message"}`, builtIn || (await page.locator('[data-shopee-lookup="off"]').innerText()).includes("Shopee does not let a web page read this link directly"))
   expect(`[${width}] Shopee Video link passes`, await page.locator('[aria-label="Live check results"] [data-check="link.shopee"]').getAttribute("data-pass") === "true")
-  expect(`[${width}] link detail`, (await page.locator('[aria-label="Live check results"] [data-check="link.shopee"] p').innerText()).startsWith("Shopee Video link. The Himalaya product tag is confirmed from the AMS report"))
+  // With the built-in reader the detail names the creator and the video ("Shopee Video link by @x (video id).").
+  const detail = await page.locator('[aria-label="Live check results"] [data-check="link.shopee"] p').innerText()
+  expect(`[${width}] link detail`, detail.startsWith("Shopee Video link") && detail.includes("The Himalaya product tag is confirmed from the AMS report"), detail)
   await page.fill('input[name="shopee-link"]', "https://sv.shopee.co.id/share-video/oEOkmXh7CgBBFqAhAAAAAA==?c=share_web")
-  await page.waitForSelector("[data-shopee-video-id]", { timeout: 5000 })
+  await page.waitForSelector("[data-shopee-video-id]", { timeout: 20000 })
   expect(`[${width}] pasted share-video id`, (await page.locator("[data-shopee-video-id]").innerText()).includes("oEOkmXh7CgBBFqAhAAAAAA=="))
 
   // 2. A creator who is not in the database: search, "Add @handle as a new creator", the inline form.
@@ -128,7 +130,8 @@ for (const width of [1440, 390]) {
     await page.goto(base + "#/videos?platform=shopee", { waitUntil: "networkidle" })
     await page.fill('input[name="shopee-link"]', THOMAS_LINK)
     await page.waitForSelector('[data-shopee-lookup="found"]', { timeout: 20000 })
-    expect("reader: length from Shopee", (await page.locator("[data-shopee-length]").innerText()).startsWith("Length from Shopee: 11.7 s"))
+    expect("reader: length from Shopee", (await page.locator("[data-shopee-length]").innerText()).startsWith("11.7 s"))
+    expect("reader: length scored from Shopee", (await page.locator(`[aria-label="Live check results"] [data-check="duration"]`).innerText()).includes("From Shopee"))
     expect("reader: caption filled", (await page.inputValue('textarea[name="caption"]')).length > 5)
     await shot("reader-found")
     await page.evaluate(() => localStorage.removeItem("hcf:link-reader-url"))

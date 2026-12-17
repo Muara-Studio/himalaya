@@ -200,6 +200,19 @@ export const typeDefs = /* GraphQL */ `
     thumbnailUrl: String
   }
 
+  "What the link reader read from the link (17 Dec 2026). Scores the length, vertical and resolution when there is no file."
+  type LinkMeta {
+    source: Platform!
+    durationSec: Float
+    width: Int
+    height: Int
+    "The platform marks the post as an ad. Counts as the commercial content label."
+    isAd: Boolean
+    "Small info, not scored."
+    views: Float
+    likes: Float
+  }
+
   type ReviewerChecklist {
     productVisible: Boolean
     packInFirst3s: Boolean
@@ -233,6 +246,7 @@ export const typeDefs = /* GraphQL */ `
     "From the on-device face detector. Null when it did not run. The reviewer checklist pre-fills face or faceless from it."
     faceTag: FaceTag
     tiktokVideo: TiktokVideo
+    fromLink: LinkMeta
     reviewedBy: String
     createdAt: String!
   }
@@ -346,6 +360,18 @@ export const typeDefs = /* GraphQL */ `
     faceTag: FaceTagInput
     "The oEmbed answer for the TikTok link, if it was looked up. Used by the TikTok link check."
     tiktokVideo: TiktokVideoInput
+    "What the link reader read. With fileAttached false it scores the length, vertical and resolution."
+    fromLink: LinkMetaInput
+  }
+
+  input LinkMetaInput {
+    source: Platform!
+    durationSec: Float
+    width: Int
+    height: Int
+    isAd: Boolean
+    views: Float
+    likes: Float
   }
 
   "A creator who is not in the database yet, added from a video check (17 Dec 2026). Status WAITING."

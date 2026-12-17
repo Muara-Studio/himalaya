@@ -5,7 +5,7 @@ import { CircleCheck, CircleDashed, CircleHalf, CircleX, FaceScan, Loader, Offli
 import { Button, Field, Input, Notice, Pill, Tabs, type Tone } from "@/components/ui"
 import { FACE_SAMPLE_FRAMES, faceTagDetail, findRestrictedWords, isFail, PASS_MARK, PLATFORM_HINTS, SOURCES } from "@/lib/checks"
 import { LIVE_SYSTEM_NOTE, playerUrl, tiktokVideoLinkKind, videoIdFromLink, type TiktokLookup } from "@/lib/tiktok"
-import { lengthNote, READER_OFF_NOTE, shopeeVideoIdFromLink, shopeeVideoLinkKind, type ReaderLookup } from "@/lib/link-reader"
+import { FILE_OPTIONAL_NOTE, metaLine, metaOf, READER_FAILED_NOTE, READER_OFF_NOTE, readerUrl, shopeeVideoIdFromLink, shopeeVideoLinkKind, type LinkReading, type ReaderLookup } from "@/lib/link-reader"
 import { num } from "@/lib/format"
 import type { FaceTag } from "@/store/types"
 import { sampleVideos, type SampleVideo } from "@/lib/samples"
@@ -44,14 +44,14 @@ export function ScoreCard({ score, status, checks, pending }: { score: number; s
   return <div className="vf-score">
     <div className="vf-score-line">
       <span className="vf-score-value">{pending ? "--" : score}<small>{pending ? "" : "%"} score</small></span>
-      {pending ? <Pill>Waiting for a video</Pill> : <VideoStatusPill status={status} />}
+      {pending ? <Pill>Waiting for a link or a video</Pill> : <VideoStatusPill status={status} />}
     </div>
     <div className={"vf-bar " + (pending ? "" : tone)} role="img" aria-label={pending ? "No score yet" : `Score ${score}%, pass mark ${PASS_MARK}%`}>
       <span style={{ width: `${pending ? 0 : score}%` }} />
       <i style={{ left: `${PASS_MARK}%` }} title={`Pass mark ${PASS_MARK}%`} />
     </div>
     <div className="vf-bar-legend"><span>0</span><span>Pass mark {PASS_MARK}%</span><span>100</span></div>
-    <p className="sec text-[13px]">{pending ? "Pick a video file or a sample. The length and frame checks read the file." : statusReason(status, checks)}</p>
+    <p className="sec text-[13px]">{pending ? "Paste the video link. The reader fills the creator, caption and length. Or pick a video file or a sample." : statusReason(status, checks)}</p>
   </div>
 }
 
@@ -95,12 +95,12 @@ export function FaceTagRow({ run }: { run: FaceRun }) {
   const detail = run.state === "done" ? faceTagDetail(run.tag)
     : run.state === "loading" ? `Looking for a face in ${FACE_SAMPLE_FRAMES} frames.`
     : run.state === "failed" ? "The face detector could not load. The reviewer chooses face or faceless."
-    : "Pick a video to find a face in it."
-  const label = run.state === "done" ? (run.tag.result === "FACE" ? "Face" : "Faceless") : "Face or faceless"
+    : FILE_OPTIONAL_NOTE
+  const label = run.state === "done" ? (run.tag.result === "FACE" ? "Face" : "Faceless") : run.state === "idle" ? "Face tag and frames" : "Face or faceless"
   return <li className={"vf-check " + (run.state === "done" ? "is-tag" : "is-wait")} data-check="faceTag" data-face={run.state === "done" ? run.tag.result : run.state}>
     {run.state === "loading" ? <Loader size={18} className="vf-spin" aria-label="Working" /> : <FaceScan size={18} aria-hidden />}
     <div className="vf-check-main"><strong>{label}</strong><p>{detail}</p></div>
-    <div className="vf-check-side"><Pill>{SOURCES.faceDetector}</Pill><small>Tag, not scored</small></div>
+    <div className="vf-check-side"><Pill>{SOURCES.faceDetector}</Pill><small>{run.state === "idle" ? "Optional, not scored" : "Tag, not scored"}</small></div>
   </li>
 }
 
@@ -115,7 +115,28 @@ function TiktokPlayer({ videoId }: { videoId: string }) {
     sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" allow="encrypted-media; fullscreen; picture-in-picture" data-tiktok-player={videoId} />
 }
 
-/** Under the link field: what TikTok said about the video, or why the caption stays manual. */
+/** The platform's cover. Signed cover URLs expire or refuse to load; the platform icon shows instead. */
+function Cover({ src, alt, icon: Icon }: { src: string | null | undefined; alt: string; icon: typeof Store }) {
+  const [failed, setFailed] = useState<string | null>(null)
+  if (!src || failed === src) return <span className="vf-lookup-thumb"><Icon size={20} aria-hidden /></span>
+  return <img src={src} alt={alt} referrerPolicy="no-referrer" loading="lazy" onError={() => setFailed(src)} />
+}
+
+/** What the reader read: length and frame size (scored without a file), the ad flag, and views and likes (info only). */
+function LinkFacts({ reading }: { reading: LinkReading }) {
+  const meta = metaOf(reading)
+  const name = reading.platform === "TIKTOK" ? "TikTok" : "Shopee"
+  const views = reading.stats?.views ?? null, likes = reading.stats?.likes ?? reading.likes
+  const stats = [views !== null ? `${num(views)} views` : "", likes !== null ? `${num(likes)} likes` : ""].filter(Boolean).join(", ")
+  return <>
+    {meta && metaLine(meta, reading.ratio) && <small className="sec text-xs" data-link-meta={meta.source} data-shopee-length={reading.platform === "SHOPEE" ? reading.durationSec ?? undefined : undefined}>
+      {metaLine(meta, reading.ratio)}{!(meta.width && meta.height) ? `. ${name} does not share the frame size.` : ""}
+    </small>}
+    {reading.isAd && <small className="sec text-xs" data-link-ad>{name} marks this post as an ad.</small>}
+    {stats && <small className="muted text-xs" data-link-stats>{stats}. Info only, not scored.</small>}
+  </>
+}
+
 /**
  * Under the Shopee link field (17 Dec 2026): what the link reader read from a Shopee Video link, or why the caption stays
  * manual. Shopee sends no CORS headers, so without a reader the browser cannot read the link.
@@ -127,9 +148,9 @@ export function ShopeeLookup({ link, lookup, match, registered }: { link: string
   if (registered) return <p className="vf-lookup-note">Registered product link from the product table. Paste the caption yourself.</p>
   const pastedId = kind === "VIDEO" ? shopeeVideoIdFromLink(link) : null
   const idLine = (id: string | null) => id ? <p className="vf-lookup-note" data-shopee-video-id={id}>Shopee Video {id}</p> : null
-  if (lookup.state === "LOADING") return <p className="vf-lookup-note" data-shopee-lookup="loading"><Loader size={16} className="vf-spin" aria-hidden />Reading the caption and creator from Shopee.</p>
+  if (lookup.state === "LOADING") return <p className="vf-lookup-note" data-shopee-lookup="loading"><Loader size={16} className="vf-spin" aria-hidden />Reading the video from Shopee: creator, caption and length.</p>
   if (lookup.state !== "FOUND") return <div className="grid gap-2" data-shopee-lookup={lookup.state === "FAILED" ? "failed" : "off"}>
-    <p className="vf-lookup-note is-warn"><Offline size={16} aria-hidden />{READER_OFF_NOTE}</p>
+    <p className="vf-lookup-note is-warn"><Offline size={16} aria-hidden />{lookup.state === "FAILED" ? READER_FAILED_NOTE : READER_OFF_NOTE}</p>
     {lookup.state === "FAILED" && <p className="vf-lookup-note muted">Link reader: {lookup.reason}</p>}
     {idLine(pastedId)}
   </div>
@@ -139,12 +160,12 @@ export function ShopeeLookup({ link, lookup, match, registered }: { link: string
     <p className="vf-lookup-note muted hcf-trunc" title={r.finalUrl}>{r.finalUrl}</p>
   </div>
   return <div className="vf-lookup" data-shopee-lookup="found">
-    {r.thumbnail ? <img src={r.thumbnail} alt="Video cover from Shopee" referrerPolicy="no-referrer" loading="lazy" /> : <span className="vf-lookup-thumb"><Store size={20} aria-hidden /></span>}
+    <Cover src={r.thumbnail} alt="Video cover from Shopee" icon={Store} />
     <div className="grid gap-1 min-w-0">
-      <span className="flex flex-wrap items-center gap-2"><Pill tone="brand">Caption and creator from Shopee</Pill></span>
+      <span className="flex flex-wrap items-center gap-2"><Pill tone="brand">Read from Shopee</Pill></span>
       {r.creator && <span className="hcf-trunc font-medium" title={`@${r.creator}`}>@{r.creator}</span>}
-      {r.durationSec !== null && <small className="sec text-xs" data-shopee-length={r.durationSec}>{lengthNote(r.durationSec)}</small>}
-      {(r.videoId || r.likes !== null) && <small className="muted text-xs">{[r.videoId ? `Shopee Video ${r.videoId}` : "", r.likes !== null ? `${num(r.likes)} likes` : ""].filter(Boolean).join(", ")}</small>}
+      <LinkFacts reading={r} />
+      {r.videoId && <small className="muted text-xs hcf-trunc" title={r.videoId} data-shopee-video-id={r.videoId}>Shopee Video {r.videoId}</small>}
       {match}
     </div>
   </div>
@@ -153,23 +174,26 @@ export function ShopeeLookup({ link, lookup, match, registered }: { link: string
 export function LinkLookup({ platform, link, lookup, match }: { platform: Platform; link: string; lookup: TiktokLookup; match?: ReactNode }) {
   if (platform === "SHOPEE") return null
   if (lookup.state === "IDLE") return null
-  if (lookup.state === "LOADING") return <p className="vf-lookup-note" data-lookup="loading"><Loader size={16} className="vf-spin" aria-hidden />Reading the caption and creator from TikTok.</p>
+  if (lookup.state === "LOADING") return <p className="vf-lookup-note" data-lookup="loading"><Loader size={16} className="vf-spin" aria-hidden />Reading the video from TikTok: creator, caption, length and size.</p>
   if (lookup.state === "FAILED" || lookup.state === "LIMITED") {
     const short = tiktokVideoLinkKind(link) === "SHORT"
     const id = videoIdFromLink(link) || (lookup.state === "LIMITED" ? lookup.videoId : "")
+    const reader = !!readerUrl()
     return <div className="grid gap-2" data-lookup={lookup.state === "FAILED" ? "failed" : "limited"}>
-      <p className="vf-lookup-note is-warn"><Offline size={16} aria-hidden />{lookup.state === "FAILED" ? "Could not reach TikTok. Paste the caption yourself." : "TikTok did not share the caption or creator for this link. Paste the caption."}</p>
-      {short && <p className="vf-lookup-note" data-lookup-tip>Open the link and copy the full tiktok.com/@user/video/... address to load the preview.</p>}
+      <p className="vf-lookup-note is-warn"><Offline size={16} aria-hidden />{lookup.state === "FAILED" ? READER_FAILED_NOTE : "TikTok shared the video, but not the caption or creator. Paste the caption and pick the video file."}</p>
+      {lookup.state === "FAILED" && lookup.reason && <p className="vf-lookup-note muted">Link reader: {lookup.reason}</p>}
+      {short && !reader && <p className="vf-lookup-note" data-lookup-tip>Open the link and copy the full tiktok.com/@user/video/... address to load the preview.</p>}
       {id && <p className="vf-lookup-note" data-video-id={id}>TikTok video {id}</p>}
       {id && lookup.state === "LIMITED" && <TiktokPlayer videoId={id} />}
       <p className="vf-lookup-note muted" data-live-note>{LIVE_SYSTEM_NOTE}</p>
     </div>
   }
   return <div className="vf-lookup" data-lookup="found">
-    {lookup.thumbnailUrl ? <img src={lookup.thumbnailUrl} alt="Video cover from TikTok" referrerPolicy="no-referrer" loading="lazy" /> : <span className="vf-lookup-thumb"><TikTok size={20} aria-hidden /></span>}
+    <Cover src={lookup.thumbnailUrl} alt="Video cover from TikTok" icon={TikTok} />
     <div className="grid gap-1 min-w-0">
-      <span className="flex flex-wrap items-center gap-2"><Pill tone="brand">Caption and creator from TikTok</Pill></span>
-      <span className="hcf-trunc font-medium" title={lookup.authorName}>@{lookup.handle}{lookup.authorName ? `, ${lookup.authorName}` : ""}</span>
+      <span className="flex flex-wrap items-center gap-2"><Pill tone="brand">Read from TikTok</Pill></span>
+      {lookup.handle && <span className="hcf-trunc font-medium" title={lookup.authorName}>@{lookup.handle}{lookup.authorName ? `, ${lookup.authorName}` : ""}</span>}
+      {lookup.reading && <LinkFacts reading={lookup.reading} />}
       {match}
     </div>
   </div>

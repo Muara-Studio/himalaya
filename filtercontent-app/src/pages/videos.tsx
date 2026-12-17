@@ -11,7 +11,8 @@ import { useGql, useGqlMutation } from "@/gql/client"
 import { VIDEO_FIELDS } from "@/gql/fragments"
 import type { Platform, ReviewerChecklist, Video, VideoStatus } from "@/gql/types"
 import { BRAND_TAG_POINTS, faceTagDetail, FULL_SEC, isFail, isWaiting, MIN_SEC, PASS_MARK, RES_FULL_SIDE, RULES_ONLY_LINE, SOURCES } from "@/lib/checks"
-import { PLATFORM_LABEL, timeAgo, TIER_LABEL, VIDEO_STATUS_LABEL } from "@/lib/format"
+import { num, PLATFORM_LABEL, timeAgo, TIER_LABEL, VIDEO_STATUS_LABEL } from "@/lib/format"
+import { FILE_OPTIONAL_NOTE, metaLine } from "@/lib/link-reader"
 
 const QUEUE = /* GraphQL */ `
   query VideoQueue($platform: Platform) {
@@ -58,7 +59,7 @@ export function VideosPage() {
   ]
 
   return <>
-    <PageHead title="Videos" subtitle={`Check a creator video before it goes to GMV Max. Paste the link, check the creator and caption, add the file, and press Check content. ${RULES_ONLY_LINE} Pass mark ${PASS_MARK}%.`} />
+    <PageHead title="Videos" subtitle={`Check a creator video before it goes to GMV Max. Paste the link: the creator, caption and length fill in and the score runs at once. The file is optional. Press Check content to save. ${RULES_ONLY_LINE} Pass mark ${PASS_MARK}%.`} />
     <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
       <PlatformTabs value={platform} onChange={setPlatform} counts={data ? counts : undefined} tour="videos-platform" />
       <span className="muted text-[13px]">{platform === "BOTH" ? "Both: one Shopee and one TikTok link, each checked on its own." : `${PLATFORM_LABEL[platform]} links only. The queue also lists videos made for both.`}</span>
@@ -92,9 +93,9 @@ export function VideosPage() {
 /** Plain words: which rules the browser checks, which a person checks. */
 function RulesSummary() {
   const auto = [
-    ["Length", `${MIN_SEC} s minimum, longer is better: full points from ${FULL_SEC} s. Read from the file. Required.`],
+    ["Length", `${MIN_SEC} s minimum, longer is better: full points from ${FULL_SEC} s. Read from the TikTok or Shopee link, or from the file. Required.`],
     ["Link", "A Himalaya product link on Shopee, or the creator's own TikTok video link (yellow cart). Required."],
-    ["Vertical and sharp", `Vertical 9:16. Resolution earns more points up to ${RES_FULL_SIDE}p. Read from the file.`],
+    ["Vertical and sharp", `Vertical 9:16. Resolution earns more points up to ${RES_FULL_SIDE}p. Read from the TikTok link, or from the file.`],
     ["Caption", `#himalayaid (${BRAND_TAG_POINTS} points) and the product hashtag, @himalayaid, an ad label, and no restricted claim words.`],
     ["Face or faceless", "A small face detector in this browser tags the video. It does not change the score."],
   ]
@@ -141,7 +142,7 @@ function VideoDetail({ video: v, list, set }: { video: Video; list: ReviewerChec
       <p className="sec text-[13px]">{statusReason(v.status, v.checks)}</p>
     </div>
     {url ? <video className="vf-player" src={url} controls muted playsInline preload="metadata" aria-label="Video player" />
-      : v.checks.some(isWaiting) ? <AttachFile video={v} />
+      : v.checks.some(isWaiting) || !v.fileName ? <AttachFile video={v} />
       : <Notice>The file stays on the creator's phone for seed data. Upload a file on this page to play it here.</Notice>}
     <section className="grid gap-2">
       <h3 className="hcf-section-title mb-0">Frame strip</h3>
@@ -150,10 +151,16 @@ function VideoDetail({ video: v, list, set }: { video: Video; list: ReviewerChec
     </section>
     <DetailList items={[["Platform", v.platform === "BOTH" ? "Shopee and TikTok" : PLATFORM_LABEL[v.platform]], ["Product", v.product?.name ?? "Not matched"], ...links,
       ...(v.tiktokVideo?.handle ? [["TikTok creator", `@${v.tiktokVideo.handle}${v.tiktokVideo.authorName ? `, ${v.tiktokVideo.authorName}` : ""}`] as [string, string]] : []),
+      ...(v.fromLink ? [[`From ${v.fromLink.source === "TIKTOK" ? "TikTok" : "Shopee"}`, linkFactsText(v.fromLink)] as [string, string]] : []),
       ["Caption", v.caption || "No caption"], ["Checked", timeAgo(v.createdAt)], ...(v.reviewedBy ? [["Reviewed by", v.reviewedBy] as [string, string]] : [])]} />
     <section><h3 className="hcf-section-title">Automatic checks</h3><CheckList checks={v.checks} caption={v.caption}>{v.faceTag && <FaceTagRow run={{ state: "done", tag: v.faceTag }} />}</CheckList></section>
     <ReviewerChecklistForm list={list} set={set} detected={v.faceTag ? faceTagDetail(v.faceTag) : null} />
   </>
+}
+
+/** "138 s, 576 x 1024, marked as an ad, 6,789 views, 321 likes" */
+function linkFactsText(m: NonNullable<Video["fromLink"]>) {
+  return [metaLine(m), m.isAd ? "marked as an ad" : "", m.views !== null ? `${num(m.views)} views` : "", m.likes !== null ? `${num(m.likes)} likes` : ""].filter(Boolean).join(", ")
 }
 
 /** A bulk row has no file yet. Attaching it runs the file checks (length, vertical, resolution) again. */
@@ -174,7 +181,7 @@ function AttachFile({ video }: { video: Video }) {
     finally { setReading(false) }
   }
   return <div className="vf-attach" data-attach-file>
-    <p className="sec text-[13px]">Checked from a bulk row without the file. Length, vertical and resolution wait for it.</p>
+    <p className="sec text-[13px]">{video.checks.some(isWaiting) ? "Checked without the file. The checks that wait for it run when you attach it." : `Checked from the link, without the file. ${FILE_OPTIONAL_NOTE} The file values take over for length, vertical and resolution.`}</p>
     <div className="flex flex-wrap items-center gap-2">
       <Button variant="primary" icon={Upload} onClick={() => input.current?.click()} disabled={reading || attach.isPending}>{reading ? "Reading the file…" : "Attach the file"}</Button>
       <input ref={input} className="vf-file-input" type="file" accept="video/*" aria-label="Video file to attach" data-testid="attach-file" onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = "" }} />

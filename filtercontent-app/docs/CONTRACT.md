@@ -33,7 +33,7 @@ Published at https://muara-studio.github.io/himalaya/filtercontent/ (noindex).
 - Vite + React 19 + TypeScript + Tailwind v4 + TanStack Router with **hash history**, because GitHub Pages serves a subpath. Vite `base: './'`.
 - `graphql` package for the schema and execution. Optionally a small `useQuery`/`useMutation` hook over it, or TanStack Query wrapping `graphql()` calls.
 - No backend. It must also work when the network is off after the first load.
-- One network call (16 Dec review): a pasted TikTok video link is looked up with TikTok oEmbed (`GET https://www.tiktok.com/oembed?url=...`, CORS `*`). Offline it fails softly. TikTok's player loads only when the person clicks "Load TikTok player". No other third-party calls; the face model is self-hosted.
+- Network calls: a pasted TikTok or Shopee Video link goes to the link reader (`VITE_LINK_READER_URL`, the Cloudflare Worker `himalaya-link-reader`, live since 17 Dec 2026). A full TikTok link falls back to TikTok oEmbed (`GET https://www.tiktok.com/oembed?url=...`, CORS `*`) when the reader fails. Offline both fail softly and the manual flow stays. TikTok's player loads only when the person clicks "Load TikTok player". No other third-party calls; the face model is self-hosted.
 - Build: `npm run build`, which writes to `../filtercontent/`. Add `<meta name="robots" content="noindex">`.
 
 ## Domain facts
@@ -104,11 +104,22 @@ Every check has `weight` (maximum points), `points` (earned) and `state` (PASS, 
   - oEmbed failed or offline: "Link format is valid; video not confirmed (offline)." oEmbed answered without a creator: "Link format is valid; video not confirmed (TikTok sent no creator)."
   - `vt.tiktok.com` and `vm.tiktok.com` short links pass the format check with "Short link, video not confirmed in this demo." The browser cannot resolve them: oEmbed answers them with a 400 without a CORS header, and the redirect has no CORS header either. The UI says: "Open the link and copy the full tiktok.com/@user/video/... address to load the preview."
   - The old registered product links (TikTok Shop product pages, registered vt.tiktok.com links) still pass.
-- **Caption and creator from TikTok:** oEmbed `title` fills the caption (still editable), `author_unique_id` / `author_name` give the creator, `thumbnail_url` is shown. The handle is looked up in the affiliate database: found selects that affiliate, otherwise "@handle is not in the affiliate database yet". States: loading, "Caption and creator from TikTok", "Could not reach TikTok. Paste the caption yourself."
+- **Caption and creator from TikTok** (16 Dec, oEmbed; since 17 Dec the link reader comes first, see "Link-only scoring"): oEmbed `title` fills the caption (still editable), `author_unique_id` / `author_name` give the creator, `thumbnail_url` is shown. The handle is looked up in the affiliate database: found selects that affiliate, otherwise "@handle is not in the affiliate database yet". States: loading, "Caption and creator from TikTok", "Could not reach TikTok. Paste the caption yourself."
   - **Seen 16 Dec 2026:** TikTok oEmbed often answers with only `embed_product_id`, `type` and `html`, with no title, author or thumbnail (Thomas's video 7627930071541583124 and others). Then the UI says "TikTok did not share the caption or creator for this link. Paste the caption.", shows the video id, and offers TikTok's player built from the id (`https://www.tiktok.com/player/v1/<id>`, never their html), loaded on click.
   - In the live system the caption, creator and length come from the TikTok Display API after the creator connects TikTok.
   - Shopee has no public oEmbed. The Shopee tab says so in one line; the caption stays manual.
 - **Face or faceless tag** (16 Dec): MediaPipe Tasks Vision face detector (`@mediapipe/tasks-vision` 1.4.0, BlazeFace short range). The wasm and the `.tflite` are self-hosted in `public/models/` and lazy-loaded when a video is checked. 8 frames are sampled across the video. A face in 2 or more frames means Face; the detail says "a face in 5 of 8 frames". Source: "From the video file (on-device face detector)". Not scored. Stored on `Video.faceTag`; the reviewer checklist pre-fills face or faceless from it and a person can change it. If the model fails to load, the reviewer chooses by hand. The library's usage logging to Google is cut out at build time (`vite.config.ts`).
+- **Link-only scoring** (Thomas, 17 Dec 2026): after a link is pasted, the reader fills the creator, caption, length, frame size and the ad flag, and the live result runs at once, without a file.
+  - Length, vertical 9:16 and resolution are scored from the link. Their source is "From TikTok" or "From Shopee" instead of "From the video file". Resolution from the link says "576 px short side, as TikTok serves it."
+  - TikTok `isAd` counts as the commercial content label (source "From TikTok": "TikTok marks this post as an ad (commercial content label).").
+  - Views and likes show as small info under the link ("Info only, not scored").
+  - Shopee shares the length only (no frame size on 17 Dec 2026), so vertical and resolution wait: "Shopee did not share this. Upload the file to add the face tag and frames." and the video stays "Needs review".
+  - The face tag and the frame strip still need the file: "Upload the file to add the face tag and frames (optional)." They never block the score.
+  - A file picked later takes over for the file checks. A link value that differs is named in the detail ("40 s. ... TikTok says 138 s.").
+  - Reader states: loading ("Reading the video from TikTok: creator, caption, length and size."), filled ("Read from TikTok"), failed ("Could not read this link. Paste the caption and pick the video file." plus the reader's reason). When the reader fails the manual flow stays.
+  - "Check content" saves without a file (`fileName` empty, `fileAttached: false`, `fromLink`). The drawer offers "Attach the file" for it.
+  - Bulk check: rows without a caption, seconds or creator are read from their link first, 2 links at a time. The reader fills empty cells only.
+  - Stored on `Video.fromLink` (`source, durationSec, width, height, isAd, views, likes`); `VideoInput.fromLink` takes the same fields.
 - **"Check content"** is the button that stores the result (team and creator portal), renamed from "Save result" and "Send for review".
 
 Earlier rules (15 Dec), with the changes above applied:

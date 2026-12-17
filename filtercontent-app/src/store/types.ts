@@ -1,3 +1,4 @@
+import type { LinkMeta } from "../lib/link-reader.ts"
 // Shapes kept in the local store. GraphQL types in src/gql/schema.ts mirror these.
 
 export type Platform = "SHOPEE" | "TIKTOK" | "BOTH"
@@ -100,6 +101,8 @@ export interface Video {
   faceTag: FaceTag | null
   /** What TikTok oEmbed said about the TikTok video link, when one was looked up. */
   tiktokVideo: TiktokVideo | null
+  /** What the link reader read (17 Dec 2026). Optional, so stored videos from before stay valid. */
+  fromLink?: LinkMeta | null
   reviewedBy: string | null
   createdAt: string
 }
